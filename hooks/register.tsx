@@ -131,15 +131,6 @@ const measure = async (
     previous,
   )
 
-  const servers = new Map<string, { loaded: number; deferred: number; tokens: number }>()
-  for (const tool of b.mcpTools) {
-    const s = servers.get(tool.serverName) ?? { loaded: 0, deferred: 0, tokens: 0 }
-    if (tool.isLoaded) s.loaded += 1
-    else s.deferred += 1
-    s.tokens += tool.tokens
-    servers.set(tool.serverName, s)
-  }
-
   const at = await $.clock.now()
   const next: Snapshot = {
     at,
@@ -150,18 +141,6 @@ const measure = async (
     percent: b.percentage,
     autoCompactAt: b.autoCompactThreshold,
     rows,
-    memory: [...b.memoryFiles].sort((x, y) => y.tokens - x.tokens),
-    mcp: [...servers].map(([server, s]) => ({ server, ...s })).sort((x, y) => y.tokens - x.tokens),
-    skills: b.skills && {
-      included: b.skills.includedSkills,
-      total: b.skills.totalSkills,
-      tokens: b.skills.tokens,
-      top: [...b.skills.skillFrontmatter]
-        .sort((x, y) => y.tokens - x.tokens)
-        .slice(0, 5)
-        .map(s => ({ name: s.name, tokens: s.tokens })),
-    },
-    agents: b.agents.map(a => ({ name: a.agentType, tokens: a.tokens })),
     // Just what buildTable reads, copied field by field so the stored value
     // stays small: deferred MCP schemas sit outside the window and are dropped.
     breakdown: {

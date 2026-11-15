@@ -15,10 +15,6 @@ export type Snapshot = {
   percent: number
   autoCompactAt?: number
   rows: Row[]
-  memory: { path: string; type: string; tokens: number }[]
-  mcp: { server: string; loaded: number; deferred: number; tokens: number }[]
-  skills?: { included: number; total: number; tokens: number; top: { name: string; tokens: number }[] }
-  agents: { name: string; tokens: number }[]
   // The breakdown slice the two-column table is built from, kept so the pane
   // rebuilds the table on every redraw without asking the engine to count
   // again (contributions.ts#buildTable). MCP tools: loaded ones only.
