@@ -19,6 +19,19 @@ export type Snapshot = {
   mcp: { server: string; loaded: number; deferred: number; tokens: number }[]
   skills?: { included: number; total: number; tokens: number; top: { name: string; tokens: number }[] }
   agents: { name: string; tokens: number }[]
+  // The breakdown slice the two-column table is built from, kept so the pane
+  // rebuilds the table on every redraw without asking the engine to count
+  // again (contributions.ts#buildTable). MCP tools: loaded ones only.
+  breakdown: BreakdownInput
+}
+
+// The slice of SessionContextBreakdown that contributions.ts#buildTable reads.
+export type BreakdownInput = {
+  categories: { name: string; kind: 'used' | 'free' | 'buffer' | 'deferred'; tokens: number }[]
+  skills?: { skillFrontmatter: { name: string; tokens: number }[] }
+  mcpTools: { serverName: string; tokens: number; isLoaded: boolean }[]
+  memoryFiles: { path: string; tokens: number }[]
+  agents: { agentType: string; tokens: number }[]
 }
 
 export type Shift = {
@@ -59,10 +72,13 @@ export type ViewportState = { offset: number; collapsed: boolean }
 declare module 'claude-code' {
   interface PluginState {
     'xray-mod': {
-      snapshot: Snapshot | null
+      // Shaped: register.tsx tags it ('snapshot-2') so an older stored value is declined.
+      snapshot: Shaped<Snapshot | null>
       log: Shift[]
       attribution: { ledger: Ledger; tally: Record<string, Tally> }
       viewports: Record<string, ViewportState>
+      // Which table rows are open in the pane, keyed by contributions.ts Node.key.
+      expanded: Record<string, boolean>
     }
   }
 }

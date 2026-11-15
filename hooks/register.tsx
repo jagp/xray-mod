@@ -17,7 +17,9 @@ const LOG_SIZE = 12
 // Ignore estimate jitter below this many tokens when logging a shift.
 const NOISE = 100
 
-const snapshot = atom({ plugin: 'xray-mod', key: 'snapshot' } as const, null)
+// The shape tag declines a snapshot stored before it carried `breakdown` (T5):
+// an old value reads as null, i.e. "Measuring…", until the next measure.
+const snapshot = atom({ plugin: 'xray-mod', key: 'snapshot' } as const, null, { shape: 'snapshot-2' })
 const log = atom({ plugin: 'xray-mod', key: 'log' } as const, [])
 // Each viewport's scroll offset and collapsed flag, keyed by its Client key.
 const viewports = atom({ plugin: 'xray-mod', key: 'viewports' } as const, {})
@@ -158,6 +160,19 @@ const measure = async (
         .map(s => ({ name: s.name, tokens: s.tokens })),
     },
     agents: b.agents.map(a => ({ name: a.agentType, tokens: a.tokens })),
+    // Just what buildTable reads, copied field by field so the stored value
+    // stays small: deferred MCP schemas sit outside the window and are dropped.
+    breakdown: {
+      categories: b.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens })),
+      skills: b.skills && {
+        skillFrontmatter: b.skills.skillFrontmatter.map(s => ({ name: s.name, tokens: s.tokens })),
+      },
+      mcpTools: b.mcpTools
+        .filter(tool => tool.isLoaded)
+        .map(tool => ({ serverName: tool.serverName, tokens: tool.tokens, isLoaded: true })),
+      memoryFiles: b.memoryFiles.map(file => ({ path: file.path, tokens: file.tokens })),
+      agents: b.agents.map(agent => ({ agentType: agent.agentType, tokens: agent.tokens })),
+    },
   }
   await update($, snapshot, () => next)
 
