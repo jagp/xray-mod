@@ -53,7 +53,7 @@ test('a group with no items never opens', () => {
 })
 
 test('the child limit cuts each open group to its largest items', () => {
-  expect(keys(visibleRows(TABLE, () => true, 1))).toEqual(['system', 'skill', 'skill/a', 'memory', TABLE.nodes[2].children[0].key])
+  expect(keys(visibleRows(TABLE, () => true, 1))).toEqual(['system', 'skill', 'skill/a', 'memory', 'memory/C:/Users/me/.claude/rules/prose.md'])
 })
 
 test('a memory item shows the tail of its path', () => {
@@ -63,10 +63,10 @@ test('a memory item shows the tail of its path', () => {
 
 test('a line lines its numbers up and marks calls and inferred links', () => {
   const [, skills, item] = visibleRows(TABLE, key => key === 'skill')
-  expect(formatRow(skills, fmt)).toBe(`▾ ${'Skills'.padEnd(28)}${'200'.padStart(9)}${'3000'.padStart(9)} ×2 ~`)
-  expect(formatRow(item, fmt)).toBe(`    ${'a'.padEnd(26)}${'100'.padStart(9)}${'2000'.padStart(9)} ×1`)
+  expect(formatRow(skills!, fmt)).toBe(`▾ ${'Skills'.padEnd(28)}${'200'.padStart(9)}${'3000'.padStart(9)} ×2 ~`)
+  expect(formatRow(item!, fmt)).toBe(`    ${'a'.padEnd(26)}${'100'.padStart(9)}${'2000'.padStart(9)} ×1`)
   const [system] = visibleRows(TABLE, () => false)
-  expect(formatRow(system, fmt)).toBe(`  ${'System prompt & tools'.padEnd(28)}${'5000'.padStart(9)}${'—'.padStart(9)}`)
+  expect(formatRow(system!, fmt)).toBe(`  ${'System prompt & tools'.padEnd(28)}${'5000'.padStart(9)}${'—'.padStart(9)}`)
 })
 
 test('the header carries each column badge and the sum line checks the total', () => {
