@@ -23,6 +23,8 @@ const snapshot = atom({ plugin: 'xray-mod', key: 'snapshot' } as const, null, { 
 const log = atom({ plugin: 'xray-mod', key: 'log' } as const, [])
 // Each viewport's scroll offset and collapsed flag, keyed by its Client key.
 const viewports = atom({ plugin: 'xray-mod', key: 'viewports' } as const, {})
+// Which table groups are open in the pane, keyed by contributions.ts Node.key.
+const expanded = atom({ plugin: 'xray-mod', key: 'expanded' } as const, {})
 
 // --- T1 viewport spike: a demo pane holding one viewport over 500 lines -----
 // The demo pane's tree, top to bottom (row numbers matter for the wheel math):
@@ -456,14 +458,30 @@ export const register: Register = (on, options) => {
     )
   })
 
+  // The main pane, top to bottom:
+  //   1. header: used / max (percent) · model, then autocompact
+  //   2. the two-column table (T5), rebuilt on every redraw from the stored
+  //      snapshot's breakdown slice + the live tally (no engine count here):
+  //        - column badges follow the snapshot's own detail, not the setting,
+  //          since mid-turn measures are always estimates
+  //        - a group with items is a Button; pressing it flips its open state
+  //          in the `expanded` atom, and that write redraws the pane
+  //        - items show under an open group; the sum line closes the table
+  //   3. deferred rows: counted, but outside the window
+  //   4. the shift log, newest first
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
     const snap = await read($, snapshot)
     const shifts = await read($, log)
 
     if (!snap) return <Text dimColor>Measuring…</Text>
 
-    const used = snap.rows.filter(row => row.kind !== 'deferred')
+    const { tally } = await read($, attribution)
+    const open = await read($, expanded)
+    const table = buildTable(snap.breakdown, tally) //                                         2
+    const rows = visibleRows(table, key => open[key] === true)
+    const badges = columnBadges(snap.detail === 'full' ? 'exact' : 'estimate')
+    const toggle = (key: string) => update($, expanded, all => ({ ...all, [key]: !all[key] }))
     const deferred = snap.rows.filter(row => row.kind === 'deferred')
 
     return (
@@ -472,46 +490,29 @@ export const register: Register = (on, options) => {
           {fmt(snap.total)} / {fmt(snap.max)} ({snap.percent}%) · {snap.model}
         </Text>
         <Text dimColor>
-          {snap.detail === 'full' ? 'exact count' : 'estimate'}
-          {snap.autoCompactAt ? ` · autocompact at ${fmt(snap.autoCompactAt)}` : ' · autocompact off'}
+          {snap.autoCompactAt ? `autocompact at ${fmt(snap.autoCompactAt)}` : 'autocompact off'}
         </Text>
 
         <Text> </Text>
-        {used.map(row => (
-          <Text key={row.name}>
-            <Text color={row.color}>■ </Text>
-            {row.name.padEnd(22)} {fmt(row.tokens).padStart(7)}{' '}
-            {Math.abs(row.delta) >= NOISE && <Text color={row.delta > 0 ? 'warning' : 'success'}>{signed(row.delta)}</Text>}
+        {headerLines('tokens', badges).map((line, index) => (
+          <Text key={`head-${index}`} bold={index === 0} dimColor={index === 1}>
+            {line}
           </Text>
         ))}
+        {rows.map(row =>
+          row.hasChildren ? (
+            <Button key={row.key} plain label={formatRow(row, fmt)} onPress={() => toggle(row.key)} />
+          ) : (
+            <Text key={row.key} dimColor={row.depth === 1}>
+              {formatRow(row, fmt)}
+            </Text>
+          ),
+        )}
+        <Text dimColor>{sumLine(table, fmt)}</Text>
+
         {deferred.map(row => (
           <Text key={row.name} dimColor>
             □ {row.name.padEnd(22)} {fmt(row.tokens).padStart(7)} (outside window)
-          </Text>
-        ))}
-
-        {snap.memory.length > 0 && <Text bold>{'\n'}Memory files</Text>}
-        {snap.memory.slice(0, 6).map(m => (
-          <Text key={m.path} dimColor>
-            {fmt(m.tokens).padStart(6)} {m.type.padEnd(8)} {m.path}
-          </Text>
-        ))}
-
-        {snap.skills && (
-          <Text bold>
-            {'\n'}Skills {snap.skills.included}/{snap.skills.total} listed · {fmt(snap.skills.tokens)}
-          </Text>
-        )}
-        {snap.skills?.top.map(s => (
-          <Text key={s.name} dimColor>
-            {fmt(s.tokens).padStart(6)} {s.name}
-          </Text>
-        ))}
-
-        {snap.mcp.length > 0 && <Text bold>{'\n'}MCP servers</Text>}
-        {snap.mcp.slice(0, 6).map(s => (
-          <Text key={s.server} dimColor>
-            {fmt(s.tokens).padStart(6)} {s.server} ({s.loaded} loaded, {s.deferred} deferred)
           </Text>
         ))}
 
