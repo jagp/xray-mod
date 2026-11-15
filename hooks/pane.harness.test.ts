@@ -1,0 +1,100 @@
+import { expect, test } from 'claude-code/testing'
+
+import { PANE } from './register'
+
+// T5 check, end to end through the engine's test kit: /xrm opens the main
+// pane and measures the window (register.tsx#measure stores the breakdown
+// slice), the pane draws the two-column table from it, and pressing a group
+// row opens it to show its items (register.tsx, the 'Pane' ui.render hook).
+
+// The window as $.session.usage({ breakdown }) answers it: 53k used, two
+// skills listed (static), nothing tallied yet, so Messages is all unattributed.
+const BREAKDOWN = {
+  model: 'test-model',
+  totalTokens: 53_000,
+  rawMaxTokens: 200_000,
+  percentage: 27,
+  categories: [
+    { name: 'System prompt', kind: 'used', color: 'x', tokens: 3_000 },
+    { name: 'Messages', kind: 'used', color: 'x', tokens: 50_000 },
+    { name: 'Free space', kind: 'free', color: 'x', tokens: 147_000 },
+  ],
+  skills: {
+    includedSkills: 2,
+    totalSkills: 2,
+    tokens: 655,
+    skillFrontmatter: [{ name: 'plugin-authoring', tokens: 200 }, { name: 'namesmith', tokens: 455 }],
+  },
+  mcpTools: [],
+  memoryFiles: [],
+  agents: [],
+}
+
+const PANE_PROPS = {
+  title: 'Context',
+  isFocused: true,
+  bodyColumns: 100,
+  placement: 'dock',
+  scroll: { offset: 0, bodyRows: 40 },
+  view: {},
+} as const
+
+// Every Text and Button label drawn in the pane, one string.
+const drawnText = async (ui: { findAll: (query: { type: string }) => Promise<{ text?: string }[]> }) => {
+  const texts = await ui.findAll({ type: 'Text' })
+  const buttons = await ui.findAll({ type: 'Button' })
+
+  return [...texts, ...buttons].map(one => one.text ?? '').join('\n')
+}
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`T5 table on ${surface}: groups closed, a press opens one, the sum checks`, async ($, on) => {
+    // Each hook stands for the engine beneath the plugin.
+    on('command.register', () => ({ value: { command: 'xrm' } }))
+    on('ui.open', () => ({ value: { isPlaced: true } }))
+    on('clock.now', () => ({ value: 0 }))
+    on('session.usage', () => ({
+      value: { context: { window: 200_000, tokens: 53_000, percent: 27, breakdown: BREAKDOWN } } as never,
+    }))
+
+    // /xrm opens the pane and queues a measure (register.tsx#enqueue), which
+    // the command does not wait for. Its awaits (usage, clock, state) all
+    // answer at once here, so yielding a few dozen microtask turns lets the
+    // queue finish; the module has no timers to wait on instead.
+    await $.command.run({
+      command: 'xrm',
+      args: '',
+      origin: { kind: 'composer' },
+      presentation: { isFullscreen: false, columns: 100 },
+    })
+    for (let turn = 0; turn < 50; turn += 1) await Promise.resolve()
+    const ui = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: PANE_PROPS })
+
+    // Closed: the Skills group shows, its items don't.
+    const before = await drawnText(ui)
+    expect(before).toContain('▸ Skills')
+    expect(before).not.toContain('namesmith')
+    expect(before).toContain('sum 53.0k of 53.0k used')
+    expect(before).toContain('exact') // the static badge follows the snapshot's own detail
+
+    // A press on the group row opens it: items appear, largest first.
+    await ui.press({ key: 'skill' })
+    const after = await drawnText(ui)
+    expect(after).toContain('▾ Skills')
+    expect(after.indexOf('namesmith')).toBeLessThan(after.indexOf('plugin-authoring'))
+
+    // A second press closes it again.
+    await ui.press({ key: 'skill' })
+    expect(await drawnText(ui)).not.toContain('namesmith')
+    await ui.unmount()
+  })
+}
+
+test('a snapshot stored before the breakdown slice reads as "Measuring…"', async ($, on) => {
+  // What the pre-T5 code stored: no shape tag, no breakdown.
+  on('state.get', () => ({ value: { value: { at: 0, rows: [] }, version: 1 } }))
+  const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'desktop', component: 'Pane', requestId: PANE, props: PANE_PROPS })
+
+  expect(await drawnText(ui)).toContain('Measuring…')
+  await ui.unmount()
+})
