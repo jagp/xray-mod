@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T4 done; T5 (expandable table UI) next.
+Status: T0–T5 done; T5a (turn ledger) next.
 
 ## Overview
 
@@ -89,8 +89,16 @@ evidence, at the owner's call to move forward:
   full breakdown counts each tool schema and memory file exactly, so the
   badge is per column (static `exact` | `≈ est.`, active always `≈ chars÷4`).
   Default `exact`, keeping the earlier choice of full counts after turns.
-- [ ] **T5 · Expandable table UI** (M). static / active / calls columns; row
+- [x] **T5 · Expandable table UI** (M). static / active / calls columns; row
   expand state in an atom.
+  Done: the main pane draws the table (`hooks/table-view.ts`, shared with
+  `/xray-mod-attribution`); group rows are buttons that open in the
+  `expanded` atom; a `count:` button flips `countMode`. The pane rebuilds
+  the table from a breakdown slice `measure()` stores in the snapshot
+  (shape `snapshot-2`), never counting while drawing. Column badges follow
+  the snapshot's own detail. Dropped: the per-category, memory, skills and
+  MCP lists, and with them the per-row `+/-` deltas (the shift log keeps
+  them). Live look in a real session not yet done.
 
 ### Phase 2b: Per-turn
 - [ ] **T5a · Turn ledger** (S–M). Per turn and per step: usage (uncached /
