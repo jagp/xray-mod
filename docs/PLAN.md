@@ -60,6 +60,10 @@ evidence, at the owner's call to move forward:
   real rows (`skill_listing` 29.0k, `edited_text_file`, Bash ×7, Grep ×1).
 - Not yet verified live: the viewport demo's six checks (wheel routing,
   keys, collapse, copy, expand) and a skill-body row marked `~`.
+- 2026-11-14: the six viewport checks pass live on the terminal (owner's
+  check, not stress-tested). Desktop and the `~` skill-body row are still
+  unverified. Found: `[⤢]` draws as `↙` in this terminal's font, and the
+  `▾` marker reads as a button but isn't one (fix in T6).
 - Findings: rows arrive through `session.append` with door, origin,
   `isMeta` and attachment name, so attribution builds incrementally; a
   skill body is an `isMeta` row with origin tool `Skill` right after the
