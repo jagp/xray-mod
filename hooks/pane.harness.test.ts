@@ -1,6 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
+import { columnBadges } from './display'
 import { PANE } from './register'
+import { headerLines } from './table-view'
 
 // T5 check, end to end through the engine's test kit: /xrm opens the main
 // pane and measures the window (register.tsx#measure stores the breakdown
@@ -56,6 +58,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     on('session.usage', () => ({
       value: { context: { window: 200_000, tokens: 53_000, percent: 27, breakdown: BREAKDOWN } } as never,
     }))
+    // The count button's write: captured, not applied (no reload in a test).
+    let written: unknown
+    on('config.set', (_, e) => ((written = e.value), { value: e.value }))
 
     // /xrm opens the pane and queues a measure (register.tsx#enqueue), which
     // the command does not wait for. Its awaits (usage, clock, state) all
@@ -75,7 +80,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(before).toContain('▸ Skills')
     expect(before).not.toContain('namesmith')
     expect(before).toContain('sum 53.0k of 53.0k used')
-    expect(before).toContain('exact') // the static badge follows the snapshot's own detail
+    // The badge line: /xrm measured in the default exact mode, so static says exact.
+    expect(before).toContain(headerLines('tokens', columnBadges('exact'))[1])
 
     // A press on the group row opens it: items appear, largest first.
     await ui.press({ key: 'skill' })
@@ -86,6 +92,15 @@ for (const surface of ['terminal', 'desktop'] as const) {
     // A second press closes it again.
     await ui.press({ key: 'skill' })
     expect(await drawnText(ui)).not.toContain('namesmith')
+
+    // The count button: measures in the other mode first, then writes the
+    // setting. The badge follows the new measure (≈ est.) at once, while the
+    // button still names the loaded mode until the write reloads the mod.
+    await ui.press({ key: 'count-mode' })
+    const flipped = await drawnText(ui)
+    expect(written).toBe('estimate')
+    expect(flipped).toContain(headerLines('tokens', columnBadges('estimate'))[1])
+    expect(flipped).toContain('count: exact')
     await ui.unmount()
   })
 }
