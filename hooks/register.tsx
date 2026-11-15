@@ -4,10 +4,10 @@ import type { EngineInterface, Register, UiOpenResult } from 'claude-code'
 import type { Row, Shift, Snapshot } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
-import { columnBadges, COUNT_MODES, pathTail, toCountMode } from './display'
+import { columnBadges, COUNT_MODES, toCountMode } from './display'
 import type { CountMode } from './display'
-import type { Node } from './contributions'
 import type { Row as AttributionRow } from './attribution'
+import { formatRow, headerLines, sumLine, visibleRows } from './table-view'
 import { apply, INITIAL, isOverViewport } from './viewport-model'
 import type { Intent, ViewportProps } from './viewport-model'
 
@@ -369,40 +369,23 @@ export const register: Register = (on, options) => {
     return stored
   }).catch(($, e, next) => next(e))
 
-  // T3 preview: the two-column table (contributions.ts) built from the live
-  // window and the stored tally, as text until the T5 pane draws it.
+  // The two-column table as text, from a fresh count (the pane, below, draws
+  // the same rows from the stored snapshot instead).
   //   1. read a breakdown: summary (local estimate) or, in exact mode, full
   //      (the engine counts each tool schema and memory file exactly)
-  //   2. build the table: static | active | calls per group, top 3 children;
-  //      memory files show their path's tail (display.ts#pathTail)
+  //   2. build the table and show every group open, top 3 items each
+  //      (table-view.ts#visibleRows, the same lines the pane draws)
   //   3. head each column with its badge; close with the sum check
   on('command.run', { command: 'xray-mod-attribution' }, async $ => {
     const { tally } = await read($, attribution)
-    const detail = countMode === 'exact' ? 'full' : 'summary'
-    const breakdown = (await $.session.usage({ breakdown: detail })).context.breakdown
+    const breakdown = (await $.session.usage({ breakdown: settledDetail() })).context.breakdown //  1
     if (!breakdown) return { text: 'No breakdown yet: the window has no measured response.' }
 
-    const table = buildTable(breakdown, tally)
-    const badges = columnBadges(countMode)
-    const cell = (tokens: number) => (tokens ? fmt(tokens) : '—').padStart(9)
-    const line = (label: string, row: Node, indent: string) =>
-      `${indent}${label.slice(0, 30 - indent.length).padEnd(30 - indent.length)}${cell(row.static)}${cell(row.active)}` +
-      `${row.calls ? ` ×${row.calls}` : ''}${row.isInferred ? ' ~' : ''}`
-    const lines = table.nodes.flatMap(group => [
-      line(group.label, group, ''),
-      ...group.children
-        .slice(0, 3)
-        .map(child => line(group.key === 'memory' ? pathTail(child.label) : child.label, child, '  ')),
-    ])
-    const sum = table.nodes.reduce((total, group) => total + group.static + group.active, 0)
+    const table = buildTable(breakdown, tally) //                                                   2
+    const rows = visibleRows(table, () => true, 3).map(row => formatRow(row, fmt))
+    const lines = [...headerLines(`tokens · ${countMode} mode`, columnBadges(countMode)), ...rows, sumLine(table, fmt)] // 3
 
-    return {
-      text:
-        `${`tokens · ${countMode} mode`.padEnd(30)}${'static'.padStart(9)}${'active'.padStart(9)}\n` +
-        `${''.padEnd(30)}${badges.static.padStart(9)}${badges.active.padStart(9)}\n${lines.join('\n')}\n` +
-        `sum ${fmt(sum)} of ${fmt(table.total)} used` +
-        `${table.scale < 1 ? ` · active scaled ×${table.scale.toFixed(2)} to fit Messages` : ''}`,
-    }
+    return { text: lines.join('\n') }
   })
 
   // /xray-mod and its short alias /xrm share one handler (openCommand, above).
