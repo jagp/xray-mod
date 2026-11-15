@@ -169,16 +169,11 @@ let queue: Promise<void> = Promise.resolve()
 // load. It governs the on-open and after-turn counts: exact -> a full
 // breakdown, estimate -> a summary one. Mid-turn counts are always summary.
 let countMode: CountMode = 'exact'
-const settledDetail = () => (countMode === 'exact' ? 'full' : 'summary')
+// Which breakdown a count mode asks the engine for.
+const detailOf = (mode: CountMode) => (mode === 'exact' ? 'full' : 'summary')
+const settledDetail = () => detailOf(countMode)
 // Main-thread tool calls since the last measurement, named for the shift log.
 const causes: string[] = []
-
-// Write the countMode setting through the engine's config row, the same one
-// /config shows, so the setting stays the single source of truth. The write
-// reloads this module, and register() reads the new mode. Used by
-// /xray-mod-count and by the pane's count button.
-const setCountMode = ($: EngineInterface, mode: CountMode) =>
-  $.config.set({ key: 'xray-mod.countMode', value: mode })
 
 const enqueue = (
   $: EngineInterface,
@@ -187,6 +182,19 @@ const enqueue = (
   isForced = false,
 ) => {
   queue = queue.then(() => measure($, detail, cause, isForced)).catch(() => {})
+}
+
+// Switch the count mode, used by /xray-mod-count and the pane's count button:
+//   1. measure now in the new mode, and wait for it, so the pane's table and
+//      badge change at once instead of at the next turn
+//   2. then write the setting through the engine's config row (the same one
+//      /config shows, the single source of truth); the write reloads this
+//      module and register() reads the new mode
+// Measuring first matters: after the reload this module's queue starts over.
+const setCountMode = async ($: EngineInterface, mode: CountMode) => {
+  enqueue($, detailOf(mode), `count mode → ${mode}`, true) //                   1
+  await queue
+  await $.config.set({ key: 'xray-mod.countMode', value: mode }) //            2
 }
 
 // A command's reply after opening a pane: the success line only when the pane
