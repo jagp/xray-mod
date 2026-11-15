@@ -173,6 +173,13 @@ const settledDetail = () => (countMode === 'exact' ? 'full' : 'summary')
 // Main-thread tool calls since the last measurement, named for the shift log.
 const causes: string[] = []
 
+// Write the countMode setting through the engine's config row, the same one
+// /config shows, so the setting stays the single source of truth. The write
+// reloads this module, and register() reads the new mode. Used by
+// /xray-mod-count and by the pane's count button.
+const setCountMode = ($: EngineInterface, mode: CountMode) =>
+  $.config.set({ key: 'xray-mod.countMode', value: mode })
+
 const enqueue = (
   $: EngineInterface,
   detail: 'summary' | 'full',
@@ -240,7 +247,7 @@ export const register: Register = (on, options) => {
     if (!COUNT_MODES.includes(wanted as CountMode)) {
       return { text: `Unknown mode "${wanted}". Use: /xray-mod-count ${COUNT_MODES.join(' | ')}` }
     }
-    await $.config.set({ key: 'xray-mod.countMode', value: wanted })
+    await setCountMode($, wanted as CountMode)
 
     return {
       text:
@@ -468,9 +475,17 @@ export const register: Register = (on, options) => {
         <Text bold>
           {fmt(snap.total)} / {fmt(snap.max)} ({snap.percent}%) · {snap.model}
         </Text>
-        <Text dimColor>
-          {snap.autoCompactAt ? `autocompact at ${fmt(snap.autoCompactAt)}` : 'autocompact off'}
-        </Text>
+        <Box>
+          <Text dimColor>
+            {snap.autoCompactAt ? `autocompact at ${fmt(snap.autoCompactAt)}` : 'autocompact off'} ·{' '}
+          </Text>
+          {/* The count toggle: flips the countMode setting (reloads the mod). */}
+          <Button
+            key="count-mode"
+            label={`count: ${countMode}`}
+            onPress={() => setCountMode($, countMode === 'exact' ? 'estimate' : 'exact')}
+          />
+        </Box>
 
         <Text> </Text>
         {headerLines('tokens', badges).map((line, index) => (
