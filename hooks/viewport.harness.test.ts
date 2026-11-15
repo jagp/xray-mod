@@ -46,7 +46,14 @@ for (const surface of ['terminal', 'desktop'] as const) {
       surface,
       component: 'Pane',
       requestId: DEMO_PANE,
-      props: { title: 'Viewport spike', isFocused: true, bodyColumns: 100 },
+      props: {
+        title: 'Viewport spike',
+        isFocused: true,
+        bodyColumns: 100,
+        placement: 'dock',
+        scroll: { offset: 0, bodyRows: 30 },
+        view: {},
+      },
     })
     expect(await drawnText(ui)).toContain('1–12/500')
 
