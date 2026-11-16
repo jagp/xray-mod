@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Node, Table } from './contributions'
-import { formatRow, headerLines, sumLine, visibleRows } from './table-view'
+import { CLOSE_ROW_AFTER, fitLabelWidth, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 
 // A hand-built table: Skills with two items, Memory with one long path, and
 // a System row that has no items (so it can never open).
@@ -44,7 +44,19 @@ test('an open group shows its items right under it, in order', () => {
   const rows = visibleRows(TABLE, key => key === 'skill')
   expect(keys(rows)).toEqual(['system', 'skill', 'skill/a', 'skill/b', 'memory'])
   expect(rows[1]).toMatchObject({ isOpen: true, hasChildren: true })
-  expect(rows[2]).toMatchObject({ depth: 1, hasChildren: false })
+  expect(rows[2]).toMatchObject({ kind: 'item', groupKey: 'skill', hasChildren: false })
+})
+
+test('a long open list ends with a closing row that flips its group', () => {
+  const many = Array.from({ length: CLOSE_ROW_AFTER + 1 }, (_, index) => leaf(`skill/${index}`, `s${index}`, 10))
+  const long: Table = { ...TABLE, nodes: [{ ...TABLE.nodes[1]!, children: many }] }
+  const rows = visibleRows(long, () => true)
+  expect(rows.at(-1)).toMatchObject({ kind: 'close', key: 'skill#close', groupKey: 'skill' })
+  expect(formatRow(rows.at(-1)!, fmt)).toBe('▴ Skills')
+
+  // At the threshold or under it: no closing row.
+  const short: Table = { ...long, nodes: [{ ...long.nodes[0]!, children: many.slice(1) }] }
+  expect(visibleRows(short, () => true).some(row => row.kind === 'close')).toBe(false)
 })
 
 test('a group with no items never opens', () => {
@@ -59,12 +71,21 @@ test('the child limit cuts each open group to its largest items', () => {
 test('a memory item shows the tail of its path', () => {
   const rows = visibleRows(TABLE, key => key === 'memory')
   expect(rows.at(-1)?.label).toBe('…/rules/prose.md')
+  expect(rows.at(-1)?.source).toBe('C:/Users/me/.claude/rules/prose.md') // the link target keeps it whole
+})
+
+test('the name column fits the pane, within bounds', () => {
+  expect(fitLabelWidth(80)).toBe(54) // 80 − two 9-wide number columns − an 8-wide tail
+  expect(fitLabelWidth(30)).toBe(20)
+  expect(fitLabelWidth(400)).toBe(60)
+  const [, skills] = visibleRows(TABLE, () => false)
+  expect(formatRow(skills!, fmt, 40)).toBe(`▸ ${'Skills'.padEnd(38)}${'200'.padStart(9)}${'3000'.padStart(9)} ×2 ~`)
 })
 
 test('a line lines its numbers up and marks calls and inferred links', () => {
   const [, skills, item] = visibleRows(TABLE, key => key === 'skill')
   expect(formatRow(skills!, fmt)).toBe(`▾ ${'Skills'.padEnd(28)}${'200'.padStart(9)}${'3000'.padStart(9)} ×2 ~`)
-  expect(formatRow(item!, fmt)).toBe(`    ${'a'.padEnd(26)}${'100'.padStart(9)}${'2000'.padStart(9)} ×1`)
+  expect(formatRow(item!, fmt)).toBe(`  · ${'a'.padEnd(26)}${'100'.padStart(9)}${'2000'.padStart(9)} ×1`)
   const [system] = visibleRows(TABLE, () => false)
   expect(formatRow(system!, fmt)).toBe(`  ${'System prompt & tools'.padEnd(28)}${'5000'.padStart(9)}${'—'.padStart(9)}`)
 })

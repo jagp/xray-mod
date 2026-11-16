@@ -9,11 +9,17 @@
 import type { Node, Table } from './contributions'
 import { pathTail } from './display'
 
-// One line of the table as drawn: a group (depth 0) or one of its items (depth 1).
+// One line of the table as drawn:
+//   - group: a top-level row; opens and closes when it has items
+//   - item:  one of an open group's items (a skill, a server, a file, a tool)
+//   - close: a second toggle at the foot of a long open list, so closing it
+//            doesn't mean scrolling back up to its group row
 export type ViewRow = {
-  key: string //          Node.key; also the Button key and the expanded-state key
-  depth: 0 | 1
+  kind: 'group' | 'item' | 'close'
+  key: string //          unique per row; also the Button key
+  groupKey: string //     the group this row belongs to: what a toggle flips
   label: string //        memory files already cut to their path's tail
+  source?: string //      a file the row came from, for a link (memory files)
   static: number
   active: number
   calls: number
@@ -22,14 +28,27 @@ export type ViewRow = {
   isOpen: boolean
 }
 
-const LABEL_WIDTH = 30
+// The default name-column width (the command's), and the number columns'.
+export const LABEL_WIDTH = 30
 const CELL_WIDTH = 9
+// What a row needs past its two number columns: " ×999 ~".
+const TAIL_WIDTH = 8
+// An open group gets a closing row at its foot once it lists more items than this.
+export const CLOSE_ROW_AFTER = 8
+
+// Fit the name column to the space the pane has: whatever is left after the
+// two number columns and the calls tail, kept between 20 and 60 so a narrow
+// pane still shows a name and a wide one doesn't strand the numbers.
+export const fitLabelWidth = (columns: number): number =>
+  Math.min(60, Math.max(20, columns - 2 * CELL_WIDTH - TAIL_WIDTH))
 
 // Flatten the table into the rows to draw:
 //   1. every group, in the table's own order
 //   2. under an open group, its items (largest first, as buildTable sorted them),
 //      cut to `childLimit` (the command shows a top 3; the pane shows all)
-//   3. memory-file items show the tail of their path, the part that differs
+//   3. memory-file items show the tail of their path and keep the full path
+//      as their source
+//   4. a long open list (over CLOSE_ROW_AFTER items) ends with a closing row
 export const visibleRows = (
   table: Table,
   isOpen: (key: string) => boolean,
@@ -37,51 +56,80 @@ export const visibleRows = (
 ): ViewRow[] =>
   table.nodes.flatMap(group => {
     const open = group.children.length > 0 && isOpen(group.key)
-    const head = toRow(group, 0, group.label, open) //                         1
+    const head = toRow(group, 'group', group.key, group.label, open) //            1
     if (!open) return [head]
 
-    const items = group.children.slice(0, childLimit).map(child =>
-      toRow(child, 1, group.key === 'memory' ? pathTail(child.label) : child.label, false), // 2, 3
-    )
+    const isMemory = group.key === 'memory'
+    const items = group.children.slice(0, childLimit).map(child => ({
+      ...toRow(child, 'item', group.key, isMemory ? pathTail(child.label) : child.label, false), // 2
+      ...(isMemory ? { source: child.label } : {}), //                              3
+    }))
+    const foot: ViewRow[] =
+      items.length > CLOSE_ROW_AFTER //                                              4
+        ? [{ ...head, kind: 'close', key: `${group.key}#close`, static: 0, active: 0, calls: 0, isInferred: false }]
+        : []
 
-    return [head, ...items]
+    return [head, ...items, ...foot]
   })
 
-const toRow = (node: Node, depth: 0 | 1, label: string, isOpen: boolean): ViewRow => ({
+const toRow = (node: Node, kind: ViewRow['kind'], groupKey: string, label: string, isOpen: boolean): ViewRow => ({
+  kind,
   key: node.key,
-  depth,
+  groupKey,
   label,
   static: node.static,
   active: node.active,
   calls: node.calls,
   isInferred: node.isInferred,
-  hasChildren: depth === 0 && node.children.length > 0,
+  hasChildren: kind === 'group' && node.children.length > 0,
   isOpen,
 })
 
 // A token cell: the count right-aligned, or a dash for none.
 const cell = (tokens: number, fmt: (n: number) => string) => (tokens ? fmt(tokens) : '—').padStart(CELL_WIDTH)
 
-// One row as a line:  "▸ Skills                       12.3k     4.1k ×7 ~"
-//   - a group starts with ▸ (closed) / ▾ (open), or two spaces when it has no items
-//   - an item is indented two more spaces under its group
-//   - the label is cut or padded to one width so the number columns line up
-//   - ×N: how many calls fed the active column; ~: some linked by arrival order
-export const formatRow = (row: ViewRow, fmt: (n: number) => string): string => {
-  const marker = row.depth === 1 ? '    ' : row.hasChildren ? (row.isOpen ? '▾ ' : '▸ ') : '  '
-  const label = row.label.slice(0, LABEL_WIDTH - marker.length).padEnd(LABEL_WIDTH - marker.length)
+// One row in three parts, so the pane can make the label alone a link:
+//   - marker: ▸ closed / ▾ open group; two spaces for a group with no items;
+//     "  · " for an item, so it doesn't read as something that opens;
+//     ▴ for the closing row
+//   - label: cut or padded to the name column's width, so numbers line up
+//   - numbers: static, active, then ×N (calls that fed active) and ~ (some
+//     linked by arrival order); none on a closing row
+export const formatParts = (
+  row: ViewRow,
+  fmt: (n: number) => string,
+  labelWidth = LABEL_WIDTH,
+): { marker: string; label: string; numbers: string } => {
+  const marker =
+    row.kind === 'item' ? '  · '
+    : row.kind === 'close' ? '▴ '
+    : row.hasChildren ? (row.isOpen ? '▾ ' : '▸ ')
+    : '  '
+  const label = row.label.slice(0, labelWidth - marker.length).padEnd(labelWidth - marker.length)
+  const numbers =
+    row.kind === 'close' ? ''
+    : `${cell(row.static, fmt)}${cell(row.active, fmt)}` +
+      `${row.calls ? ` ×${row.calls}` : ''}${row.isInferred ? ' ~' : ''}`
 
-  return (
-    `${marker}${label}${cell(row.static, fmt)}${cell(row.active, fmt)}` +
-    `${row.calls ? ` ×${row.calls}` : ''}${row.isInferred ? ' ~' : ''}`
-  )
+  return { marker, label, numbers }
+}
+
+// One row as a line:  "▸ Skills                       12.3k     4.1k ×7 ~"
+export const formatRow = (row: ViewRow, fmt: (n: number) => string, labelWidth = LABEL_WIDTH): string => {
+  const { marker, label, numbers } = formatParts(row, fmt, labelWidth)
+
+  return `${marker}${label}${numbers}`.trimEnd()
 }
 
 // The two heading lines: column names, then each column's badge
 // (display.ts#columnBadges) so an estimate is never read as a count.
-export const headerLines = (title: string, badges: { static: string; active: string }): string[] => [
-  `${title.padEnd(LABEL_WIDTH)}${'static'.padStart(CELL_WIDTH)}${'active'.padStart(CELL_WIDTH)}`,
-  `${''.padEnd(LABEL_WIDTH)}${badges.static.padStart(CELL_WIDTH)}${badges.active.padStart(CELL_WIDTH)}`,
+export const headerLines = (
+  title: string,
+  badges: { static: string; active: string },
+  labelWidth = LABEL_WIDTH,
+): string[] => [
+  `${title.padEnd(labelWidth)}${'static'.padStart(CELL_WIDTH)}${'active'.padStart(CELL_WIDTH)}`,
+  `${''.padEnd(labelWidth)}${badges.static.padStart(CELL_WIDTH)}${badges.active.padStart(CELL_WIDTH)}`,
 ]
 
 // The closing check: the columns' sum against the window's used tokens, and
