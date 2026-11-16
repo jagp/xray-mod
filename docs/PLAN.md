@@ -99,6 +99,10 @@ evidence, at the owner's call to move forward:
   the snapshot's own detail. Dropped: the per-category, memory, skills and
   MCP lists, and with them the per-row `+/-` deltas (the shift log keeps
   them). Live look in a real session not yet done.
+  Follow-ups from the owner's first look (2026-11-15): an open list over 8
+  items ends with a `▴` closing row; items draw with `·` so they don't read
+  as openable (per-call drill-down is T11); the name column fits the pane;
+  memory-file names link to the file (`claudectl://open`, terminal only).
 
 ### Phase 2b: Per-turn
 - [ ] **T5a · Turn ledger** (S–M). Per turn and per step: usage (uncached /
@@ -117,7 +121,16 @@ with per-step usage; human review.
 - [ ] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
   Escape closes.
 - [ ] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
-  (default `os`), title-bar link.
+  (default `os`), title-bar link. Started early: `display.ts#sourceHref`
+  builds the tui-dashboard's `claudectl://open/...` address (else `file://`)
+  and memory-file rows use it. Skills and agents need their file found
+  first (T10, T13).
+- [ ] **T8b · Resizable columns** (M). Drag a column divider, as the pane's
+  own left wall drags. Pane rows only take presses; a drag (pointer down,
+  move, up) reaches a `Client` region alone, so the table moves into a
+  `Client` like the viewport. Do after T6.
+- [ ] **T8c · Scrollable shift log** (S). The log holds its last 12 entries
+  in a viewport of its own instead of scrolling with the whole pane. After T6.
 
 ### Phase 4: Drill-down leaves
 - [ ] **T9 · Memory files** (S). File text via `$.fs.read`, source link.
