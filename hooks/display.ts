@@ -29,3 +29,30 @@ export const pathTail = (path: string, segments = 2): string => {
 
   return parts.length <= segments ? path : `…/${parts.slice(-segments).join('/')}`
 }
+
+// A link that opens a local file where it lives, the same address the
+// claude-tui-dashboard statusline builds (its statusline.js#localUrl):
+//   - a Windows path (drive letter): claudectl://open/C:/a%20b/c.md, which that
+//     plugin's registered handler opens as Explorer with the file selected
+//   - any other path: file:///..., which the OS file manager resolves
+// Each segment is percent-encoded (a space or # stops the terminal treating it
+// as a link) but the drive colon is kept, since encoding it breaks the link too.
+// A segment that can't be encoded (a lone UTF-16 half) becomes U+FFFD: that
+// one link goes dead, nothing throws.
+export const sourceHref = (path: string): string => {
+  const slashed = path.replace(/\\/g, '/')
+  const drive = /^[A-Za-z]:/.exec(slashed)?.[0] ?? ''
+  const encoded = slashed
+    .slice(drive.length)
+    .split('/')
+    .map(segment => {
+      try {
+        return encodeURIComponent(segment)
+      } catch {
+        return encodeURIComponent(segment.replace(/[\uD800-\uDFFF]/g, '\uFFFD'))
+      }
+    })
+    .join('/')
+
+  return drive ? `claudectl://open/${drive}${encoded}` : `file://${encoded}`
+}
