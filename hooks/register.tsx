@@ -4,10 +4,11 @@ import type { EngineInterface, Register, UiOpenResult } from 'claude-code'
 import type { Row, Shift, Snapshot } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
-import { columnBadges, COUNT_MODES, toCountMode } from './display'
+import { columnBadges, COUNT_MODES, sourceHref, toCountMode } from './display'
 import type { CountMode } from './display'
 import type { Row as AttributionRow } from './attribution'
-import { formatRow, headerLines, sumLine, visibleRows } from './table-view'
+import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
+import type { ViewRow } from './table-view'
 import { apply, INITIAL, isOverViewport } from './viewport-model'
 import type { Intent, ViewportProps } from './viewport-model'
 
@@ -458,13 +459,17 @@ export const register: Register = (on, options) => {
   //      snapshot's breakdown slice + the live tally (no engine count here):
   //        - column badges follow the snapshot's own detail, not the setting,
   //          since mid-turn measures are always estimates
-  //        - a group with items is a Button; pressing it flips its open state
-  //          in the `expanded` atom, and that write redraws the pane
-  //        - items show under an open group; the sum line closes the table
+  //        - the name column takes the width the pane has (fitLabelWidth)
+  //        - a group with items, and the closing row at the foot of a long
+  //          open list, are Buttons; pressing either flips the group's open
+  //          state in the `expanded` atom, and that write redraws the pane
+  //        - items show under an open group; one with a source file (memory)
+  //          has its name drawn as a link that opens the file
+  //          (display.ts#sourceHref); the sum line closes the table
   //   3. deferred rows: counted, but outside the window
   //   4. the shift log, newest first
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
+    const { Box, Text, Button, Link } = $.ui.resolve(e)
     const snap = await read($, snapshot)
     const shifts = await read($, log)
 
@@ -474,8 +479,36 @@ export const register: Register = (on, options) => {
     const open = await read($, expanded)
     const table = buildTable(snap.breakdown, tally) //                                         2
     const rows = visibleRows(table, key => open[key] === true)
+    const width = fitLabelWidth(e.props.bodyColumns)
     const badges = columnBadges(snap.detail === 'full' ? 'exact' : 'estimate')
     const toggle = (key: string) => update($, expanded, all => ({ ...all, [key]: !all[key] }))
+
+    // One table row: a toggle, a linked item, or a plain line.
+    const drawRow = (row: ViewRow) => {
+      if (row.hasChildren || row.kind === 'close') {
+        return <Button key={row.key} plain label={formatRow(row, fmt, width)} onPress={() => toggle(row.groupKey)} />
+      }
+      // Only the terminal opens a claudectl:// or file:// link; the remote
+      // surfaces open https: alone, so there the name stays plain text.
+      if (row.source && e.surface === 'terminal') {
+        // Link only the name; its padding and the numbers stay plain text.
+        const { marker, label, numbers } = formatParts(row, fmt, width)
+        const name = label.trimEnd()
+        return (
+          <Box key={row.key}>
+            <Text dimColor>{marker}</Text>
+            <Link href={sourceHref(row.source)} label={name} />
+            <Text dimColor>{label.slice(name.length)}{numbers}</Text>
+          </Box>
+        )
+      }
+
+      return (
+        <Text key={row.key} dimColor={row.kind === 'item'}>
+          {formatRow(row, fmt, width)}
+        </Text>
+      )
+    }
     const deferred = snap.rows.filter(row => row.kind === 'deferred')
 
     return (
@@ -496,20 +529,12 @@ export const register: Register = (on, options) => {
         </Box>
 
         <Text> </Text>
-        {headerLines('tokens', badges).map((line, index) => (
+        {headerLines('tokens', badges, width).map((line, index) => (
           <Text key={`head-${index}`} bold={index === 0} dimColor={index === 1}>
             {line}
           </Text>
         ))}
-        {rows.map(row =>
-          row.hasChildren ? (
-            <Button key={row.key} plain label={formatRow(row, fmt)} onPress={() => toggle(row.key)} />
-          ) : (
-            <Text key={row.key} dimColor={row.depth === 1}>
-              {formatRow(row, fmt)}
-            </Text>
-          ),
-        )}
+        {rows.map(drawRow)}
         <Text dimColor>{sumLine(table, fmt)}</Text>
 
         {deferred.map(row => (

@@ -28,8 +28,10 @@ const BREAKDOWN = {
     skillFrontmatter: [{ name: 'plugin-authoring', tokens: 200 }, { name: 'namesmith', tokens: 455 }],
   },
   mcpTools: [],
-  memoryFiles: [],
-  agents: [],
+  // One memory file (its item links to the file) and ten agents (a list long
+  // enough to get a closing row: table-view.ts#CLOSE_ROW_AFTER is 8).
+  memoryFiles: [{ path: 'C:\\Users\\me\\My Rules\\CLAUDE.md', tokens: 500 }],
+  agents: Array.from({ length: 10 }, (_, index) => ({ agentType: `agent-${index}`, tokens: 10 })),
 }
 
 const PANE_PROPS = {
@@ -92,6 +94,24 @@ for (const surface of ['terminal', 'desktop'] as const) {
     // A second press closes it again.
     await ui.press({ key: 'skill' })
     expect(await drawnText(ui)).not.toContain('namesmith')
+
+    // A memory file's name is a link that opens the file (claudectl on Windows),
+    // on the terminal only: remote surfaces open https: links alone.
+    await ui.press({ key: 'memory' })
+    const links = await ui.findAll({ type: 'Link' })
+    if (surface === 'terminal') {
+      expect(links.map(link => link.props.href)).toEqual(['claudectl://open/C:/Users/me/My%20Rules/CLAUDE.md'])
+      expect(links[0]?.props.label).toBe('…/My Rules/CLAUDE.md')
+    } else {
+      expect(links).toEqual([])
+      expect(await drawnText(ui)).toContain('…/My Rules/CLAUDE.md')
+    }
+
+    // A long list (10 agents) ends with a closing row; pressing it closes the group.
+    await ui.press({ key: 'agent' })
+    expect(await drawnText(ui)).toContain('agent-9')
+    await ui.press({ key: 'agent#close' })
+    expect(await drawnText(ui)).not.toContain('agent-9')
 
     // The count button: measures in the other mode first, then writes the
     // setting. The badge follows the new measure (≈ est.) at once, while the
