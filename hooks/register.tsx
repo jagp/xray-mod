@@ -4,10 +4,11 @@ import type { EngineInterface, Register, UiOpenResult } from 'claude-code'
 import type { Row, Shift, Snapshot } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
-import { columnBadges, COUNT_MODES, pathTail, toCountMode } from './display'
+import { columnBadges, COUNT_MODES, sourceHref, toCountMode } from './display'
 import type { CountMode } from './display'
-import type { Node } from './contributions'
 import type { Row as AttributionRow } from './attribution'
+import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
+import type { ViewRow } from './table-view'
 import { apply, INITIAL, isOverViewport } from './viewport-model'
 import type { Intent, ViewportProps } from './viewport-model'
 
@@ -17,10 +18,14 @@ const LOG_SIZE = 12
 // Ignore estimate jitter below this many tokens when logging a shift.
 const NOISE = 100
 
-const snapshot = atom({ plugin: 'xray-mod', key: 'snapshot' } as const, null)
+// The shape tag declines a snapshot stored before it carried `breakdown` (T5):
+// an old value reads as null, i.e. "Measuring…", until the next measure.
+const snapshot = atom({ plugin: 'xray-mod', key: 'snapshot' } as const, null, { shape: 'snapshot-2' })
 const log = atom({ plugin: 'xray-mod', key: 'log' } as const, [])
 // Each viewport's scroll offset and collapsed flag, keyed by its Client key.
 const viewports = atom({ plugin: 'xray-mod', key: 'viewports' } as const, {})
+// Which table groups are open in the pane, keyed by contributions.ts Node.key.
+const expanded = atom({ plugin: 'xray-mod', key: 'expanded' } as const, {})
 
 // --- T1 viewport spike: a demo pane holding one viewport over 500 lines -----
 // The demo pane's tree, top to bottom (row numbers matter for the wheel math):
@@ -127,15 +132,6 @@ const measure = async (
     previous,
   )
 
-  const servers = new Map<string, { loaded: number; deferred: number; tokens: number }>()
-  for (const tool of b.mcpTools) {
-    const s = servers.get(tool.serverName) ?? { loaded: 0, deferred: 0, tokens: 0 }
-    if (tool.isLoaded) s.loaded += 1
-    else s.deferred += 1
-    s.tokens += tool.tokens
-    servers.set(tool.serverName, s)
-  }
-
   const at = await $.clock.now()
   const next: Snapshot = {
     at,
@@ -146,18 +142,19 @@ const measure = async (
     percent: b.percentage,
     autoCompactAt: b.autoCompactThreshold,
     rows,
-    memory: [...b.memoryFiles].sort((x, y) => y.tokens - x.tokens),
-    mcp: [...servers].map(([server, s]) => ({ server, ...s })).sort((x, y) => y.tokens - x.tokens),
-    skills: b.skills && {
-      included: b.skills.includedSkills,
-      total: b.skills.totalSkills,
-      tokens: b.skills.tokens,
-      top: [...b.skills.skillFrontmatter]
-        .sort((x, y) => y.tokens - x.tokens)
-        .slice(0, 5)
-        .map(s => ({ name: s.name, tokens: s.tokens })),
+    // Just what buildTable reads, copied field by field so the stored value
+    // stays small: deferred MCP schemas sit outside the window and are dropped.
+    breakdown: {
+      categories: b.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens })),
+      skills: b.skills && {
+        skillFrontmatter: b.skills.skillFrontmatter.map(s => ({ name: s.name, tokens: s.tokens })),
+      },
+      mcpTools: b.mcpTools
+        .filter(tool => tool.isLoaded)
+        .map(tool => ({ serverName: tool.serverName, tokens: tool.tokens, isLoaded: true })),
+      memoryFiles: b.memoryFiles.map(file => ({ path: file.path, tokens: file.tokens })),
+      agents: b.agents.map(agent => ({ agentType: agent.agentType, tokens: agent.tokens })),
     },
-    agents: b.agents.map(a => ({ name: a.agentType, tokens: a.tokens })),
   }
   await update($, snapshot, () => next)
 
@@ -173,7 +170,9 @@ let queue: Promise<void> = Promise.resolve()
 // load. It governs the on-open and after-turn counts: exact -> a full
 // breakdown, estimate -> a summary one. Mid-turn counts are always summary.
 let countMode: CountMode = 'exact'
-const settledDetail = () => (countMode === 'exact' ? 'full' : 'summary')
+// Which breakdown a count mode asks the engine for.
+const detailOf = (mode: CountMode) => (mode === 'exact' ? 'full' : 'summary')
+const settledDetail = () => detailOf(countMode)
 // Main-thread tool calls since the last measurement, named for the shift log.
 const causes: string[] = []
 
@@ -184,6 +183,19 @@ const enqueue = (
   isForced = false,
 ) => {
   queue = queue.then(() => measure($, detail, cause, isForced)).catch(() => {})
+}
+
+// Switch the count mode, used by /xray-mod-count and the pane's count button:
+//   1. measure now in the new mode, and wait for it, so the pane's table and
+//      badge change at once instead of at the next turn
+//   2. then write the setting through the engine's config row (the same one
+//      /config shows, the single source of truth); the write reloads this
+//      module and register() reads the new mode
+// Measuring first matters: after the reload this module's queue starts over.
+const setCountMode = async ($: EngineInterface, mode: CountMode) => {
+  enqueue($, detailOf(mode), `count mode → ${mode}`, true) //                   1
+  await queue
+  await $.config.set({ key: 'xray-mod.countMode', value: mode }) //            2
 }
 
 // A command's reply after opening a pane: the success line only when the pane
@@ -244,7 +256,7 @@ export const register: Register = (on, options) => {
     if (!COUNT_MODES.includes(wanted as CountMode)) {
       return { text: `Unknown mode "${wanted}". Use: /xray-mod-count ${COUNT_MODES.join(' | ')}` }
     }
-    await $.config.set({ key: 'xray-mod.countMode', value: wanted })
+    await setCountMode($, wanted as CountMode)
 
     return {
       text:
@@ -354,40 +366,23 @@ export const register: Register = (on, options) => {
     return stored
   }).catch(($, e, next) => next(e))
 
-  // T3 preview: the two-column table (contributions.ts) built from the live
-  // window and the stored tally, as text until the T5 pane draws it.
+  // The two-column table as text, from a fresh count (the pane, below, draws
+  // the same rows from the stored snapshot instead).
   //   1. read a breakdown: summary (local estimate) or, in exact mode, full
   //      (the engine counts each tool schema and memory file exactly)
-  //   2. build the table: static | active | calls per group, top 3 children;
-  //      memory files show their path's tail (display.ts#pathTail)
+  //   2. build the table and show every group open, top 3 items each
+  //      (table-view.ts#visibleRows, the same lines the pane draws)
   //   3. head each column with its badge; close with the sum check
   on('command.run', { command: 'xray-mod-attribution' }, async $ => {
     const { tally } = await read($, attribution)
-    const detail = countMode === 'exact' ? 'full' : 'summary'
-    const breakdown = (await $.session.usage({ breakdown: detail })).context.breakdown
+    const breakdown = (await $.session.usage({ breakdown: settledDetail() })).context.breakdown //  1
     if (!breakdown) return { text: 'No breakdown yet: the window has no measured response.' }
 
-    const table = buildTable(breakdown, tally)
-    const badges = columnBadges(countMode)
-    const cell = (tokens: number) => (tokens ? fmt(tokens) : '—').padStart(9)
-    const line = (label: string, row: Node, indent: string) =>
-      `${indent}${label.slice(0, 30 - indent.length).padEnd(30 - indent.length)}${cell(row.static)}${cell(row.active)}` +
-      `${row.calls ? ` ×${row.calls}` : ''}${row.isInferred ? ' ~' : ''}`
-    const lines = table.nodes.flatMap(group => [
-      line(group.label, group, ''),
-      ...group.children
-        .slice(0, 3)
-        .map(child => line(group.key === 'memory' ? pathTail(child.label) : child.label, child, '  ')),
-    ])
-    const sum = table.nodes.reduce((total, group) => total + group.static + group.active, 0)
+    const table = buildTable(breakdown, tally) //                                                   2
+    const rows = visibleRows(table, () => true, 3).map(row => formatRow(row, fmt))
+    const lines = [...headerLines(`tokens · ${countMode} mode`, columnBadges(countMode)), ...rows, sumLine(table, fmt)] // 3
 
-    return {
-      text:
-        `${`tokens · ${countMode} mode`.padEnd(30)}${'static'.padStart(9)}${'active'.padStart(9)}\n` +
-        `${''.padEnd(30)}${badges.static.padStart(9)}${badges.active.padStart(9)}\n${lines.join('\n')}\n` +
-        `sum ${fmt(sum)} of ${fmt(table.total)} used` +
-        `${table.scale < 1 ? ` · active scaled ×${table.scale.toFixed(2)} to fit Messages` : ''}`,
-    }
+    return { text: lines.join('\n') }
   })
 
   // /xray-mod and its short alias /xrm share one handler (openCommand, above).
@@ -458,14 +453,62 @@ export const register: Register = (on, options) => {
     )
   })
 
+  // The main pane, top to bottom:
+  //   1. header: used / max (percent) · model, then autocompact
+  //   2. the two-column table (T5), rebuilt on every redraw from the stored
+  //      snapshot's breakdown slice + the live tally (no engine count here):
+  //        - column badges follow the snapshot's own detail, not the setting,
+  //          since mid-turn measures are always estimates
+  //        - the name column takes the width the pane has (fitLabelWidth)
+  //        - a group with items, and the closing row at the foot of a long
+  //          open list, are Buttons; pressing either flips the group's open
+  //          state in the `expanded` atom, and that write redraws the pane
+  //        - items show under an open group; one with a source file (memory)
+  //          has its name drawn as a link that opens the file
+  //          (display.ts#sourceHref); the sum line closes the table
+  //   3. deferred rows: counted, but outside the window
+  //   4. the shift log, newest first
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button, Link } = $.ui.resolve(e)
     const snap = await read($, snapshot)
     const shifts = await read($, log)
 
     if (!snap) return <Text dimColor>Measuring…</Text>
 
-    const used = snap.rows.filter(row => row.kind !== 'deferred')
+    const { tally } = await read($, attribution)
+    const open = await read($, expanded)
+    const table = buildTable(snap.breakdown, tally) //                                         2
+    const rows = visibleRows(table, key => open[key] === true)
+    const width = fitLabelWidth(e.props.bodyColumns)
+    const badges = columnBadges(snap.detail === 'full' ? 'exact' : 'estimate')
+    const toggle = (key: string) => update($, expanded, all => ({ ...all, [key]: !all[key] }))
+
+    // One table row: a toggle, a linked item, or a plain line.
+    const drawRow = (row: ViewRow) => {
+      if (row.hasChildren || row.kind === 'close') {
+        return <Button key={row.key} plain label={formatRow(row, fmt, width)} onPress={() => toggle(row.groupKey)} />
+      }
+      // Only the terminal opens a claudectl:// or file:// link; the remote
+      // surfaces open https: alone, so there the name stays plain text.
+      if (row.source && e.surface === 'terminal') {
+        // Link only the name; its padding and the numbers stay plain text.
+        const { marker, label, numbers } = formatParts(row, fmt, width)
+        const name = label.trimEnd()
+        return (
+          <Box key={row.key}>
+            <Text dimColor>{marker}</Text>
+            <Link href={sourceHref(row.source)} label={name} />
+            <Text dimColor>{label.slice(name.length)}{numbers}</Text>
+          </Box>
+        )
+      }
+
+      return (
+        <Text key={row.key} dimColor={row.kind === 'item'}>
+          {formatRow(row, fmt, width)}
+        </Text>
+      )
+    }
     const deferred = snap.rows.filter(row => row.kind === 'deferred')
 
     return (
@@ -473,47 +516,30 @@ export const register: Register = (on, options) => {
         <Text bold>
           {fmt(snap.total)} / {fmt(snap.max)} ({snap.percent}%) · {snap.model}
         </Text>
-        <Text dimColor>
-          {snap.detail === 'full' ? 'exact count' : 'estimate'}
-          {snap.autoCompactAt ? ` · autocompact at ${fmt(snap.autoCompactAt)}` : ' · autocompact off'}
-        </Text>
+        <Box>
+          <Text dimColor>
+            {snap.autoCompactAt ? `autocompact at ${fmt(snap.autoCompactAt)}` : 'autocompact off'} ·{' '}
+          </Text>
+          {/* The count toggle: flips the countMode setting (reloads the mod). */}
+          <Button
+            key="count-mode"
+            label={`count: ${countMode}`}
+            onPress={() => setCountMode($, countMode === 'exact' ? 'estimate' : 'exact')}
+          />
+        </Box>
 
         <Text> </Text>
-        {used.map(row => (
-          <Text key={row.name}>
-            <Text color={row.color}>■ </Text>
-            {row.name.padEnd(22)} {fmt(row.tokens).padStart(7)}{' '}
-            {Math.abs(row.delta) >= NOISE && <Text color={row.delta > 0 ? 'warning' : 'success'}>{signed(row.delta)}</Text>}
+        {headerLines('tokens', badges, width).map((line, index) => (
+          <Text key={`head-${index}`} bold={index === 0} dimColor={index === 1}>
+            {line}
           </Text>
         ))}
+        {rows.map(drawRow)}
+        <Text dimColor>{sumLine(table, fmt)}</Text>
+
         {deferred.map(row => (
           <Text key={row.name} dimColor>
             □ {row.name.padEnd(22)} {fmt(row.tokens).padStart(7)} (outside window)
-          </Text>
-        ))}
-
-        {snap.memory.length > 0 && <Text bold>{'\n'}Memory files</Text>}
-        {snap.memory.slice(0, 6).map(m => (
-          <Text key={m.path} dimColor>
-            {fmt(m.tokens).padStart(6)} {m.type.padEnd(8)} {m.path}
-          </Text>
-        ))}
-
-        {snap.skills && (
-          <Text bold>
-            {'\n'}Skills {snap.skills.included}/{snap.skills.total} listed · {fmt(snap.skills.tokens)}
-          </Text>
-        )}
-        {snap.skills?.top.map(s => (
-          <Text key={s.name} dimColor>
-            {fmt(s.tokens).padStart(6)} {s.name}
-          </Text>
-        ))}
-
-        {snap.mcp.length > 0 && <Text bold>{'\n'}MCP servers</Text>}
-        {snap.mcp.slice(0, 6).map(s => (
-          <Text key={s.server} dimColor>
-            {fmt(s.tokens).padStart(6)} {s.server} ({s.loaded} loaded, {s.deferred} deferred)
           </Text>
         ))}
 

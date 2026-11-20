@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T4 done; T5 (expandable table UI) next.
+Status: T0–T5 done; T5a (turn ledger) next.
 
 ## Overview
 
@@ -60,6 +60,10 @@ evidence, at the owner's call to move forward:
   real rows (`skill_listing` 29.0k, `edited_text_file`, Bash ×7, Grep ×1).
 - Not yet verified live: the viewport demo's six checks (wheel routing,
   keys, collapse, copy, expand) and a skill-body row marked `~`.
+- 2026-11-14: the six viewport checks pass live on the terminal (owner's
+  check, not stress-tested). Desktop and the `~` skill-body row are still
+  unverified. Found: `[⤢]` draws as `↙` in this terminal's font, and the
+  `▾` marker reads as a button but isn't one (fix in T6).
 - Findings: rows arrive through `session.append` with door, origin,
   `isMeta` and attachment name, so attribution builds incrementally; a
   skill body is an `isMeta` row with origin tool `Skill` right after the
@@ -85,8 +89,20 @@ evidence, at the owner's call to move forward:
   full breakdown counts each tool schema and memory file exactly, so the
   badge is per column (static `exact` | `≈ est.`, active always `≈ chars÷4`).
   Default `exact`, keeping the earlier choice of full counts after turns.
-- [ ] **T5 · Expandable table UI** (M). static / active / calls columns; row
+- [x] **T5 · Expandable table UI** (M). static / active / calls columns; row
   expand state in an atom.
+  Done: the main pane draws the table (`hooks/table-view.ts`, shared with
+  `/xray-mod-attribution`); group rows are buttons that open in the
+  `expanded` atom; a `count:` button flips `countMode`. The pane rebuilds
+  the table from a breakdown slice `measure()` stores in the snapshot
+  (shape `snapshot-2`), never counting while drawing. Column badges follow
+  the snapshot's own detail. Dropped: the per-category, memory, skills and
+  MCP lists, and with them the per-row `+/-` deltas (the shift log keeps
+  them). Live look in a real session not yet done.
+  Follow-ups from the owner's first look (2026-11-15): an open list over 8
+  items ends with a `▴` closing row; items draw with `·` so they don't read
+  as openable (per-call drill-down is T11); the name column fits the pane;
+  memory-file names link to the file (`claudectl://open`, terminal only).
 
 ### Phase 2b: Per-turn
 - [ ] **T5a · Turn ledger** (S–M). Per turn and per step: usage (uncached /
@@ -105,7 +121,16 @@ with per-step usage; human review.
 - [ ] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
   Escape closes.
 - [ ] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
-  (default `os`), title-bar link.
+  (default `os`), title-bar link. Started early: `display.ts#sourceHref`
+  builds the tui-dashboard's `claudectl://open/...` address (else `file://`)
+  and memory-file rows use it. Skills and agents need their file found
+  first (T10, T13).
+- [ ] **T8b · Resizable columns** (M). Drag a column divider, as the pane's
+  own left wall drags. Pane rows only take presses; a drag (pointer down,
+  move, up) reaches a `Client` region alone, so the table moves into a
+  `Client` like the viewport. Do after T6.
+- [ ] **T8c · Scrollable shift log** (S). The log holds its last 12 entries
+  in a viewport of its own instead of scrolling with the whole pane. After T6.
 
 ### Phase 4: Drill-down leaves
 - [ ] **T9 · Memory files** (S). File text via `$.fs.read`, source link.

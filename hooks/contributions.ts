@@ -24,19 +24,14 @@
 //
 // Pure: no engine calls, so every rule is unit-tested (contributions.test.ts).
 
-import type { Source, Tally } from '../types'
+import type { BreakdownInput, Source, Tally } from '../types'
+
+// The slice of SessionContextBreakdown this model reads. It is declared in the
+// state contract (types/index.d.ts) because the stored snapshot carries one.
+export type { BreakdownInput }
 
 // The estimate T2 uses; T4 adds an exact mode and the on-screen badge.
 export const CHARS_PER_TOKEN = 4
-
-// The slice of SessionContextBreakdown this model reads (fixtures build it).
-export type BreakdownInput = {
-  categories: { name: string; kind: 'used' | 'free' | 'buffer' | 'deferred'; tokens: number }[]
-  skills?: { skillFrontmatter: { name: string; tokens: number }[] }
-  mcpTools: { serverName: string; tokens: number; isLoaded: boolean }[]
-  memoryFiles: { path: string; tokens: number }[]
-  agents: { agentType: string; tokens: number }[]
-}
 
 // The table's top-level rows. Order here is display order.
 export type Group =
