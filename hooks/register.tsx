@@ -9,6 +9,7 @@ import type { CountMode } from './display'
 import type { Row as AttributionRow } from './attribution'
 import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
+import { completeTurn, finishStep, formatLedger, startStep, startTurn } from './ledger'
 import { apply, INITIAL, isOverViewport } from './viewport-model'
 import type { Intent, ViewportProps } from './viewport-model'
 
@@ -26,6 +27,22 @@ const log = atom({ plugin: 'xray-mod', key: 'log' } as const, [])
 const viewports = atom({ plugin: 'xray-mod', key: 'viewports' } as const, {})
 // Which table groups are open in the pane, keyed by contributions.ts Node.key.
 const expanded = atom({ plugin: 'xray-mod', key: 'expanded' } as const, {})
+// The turn ledger (ledger.ts): the last main-loop turns, oldest first.
+const turns = atom({ plugin: 'xray-mod', key: 'turns' } as const, [])
+
+// The tally's total size in chars: what the ledger diffs to find what a step added.
+const totalChars = (tally: Readonly<Record<string, { chars: number }>>): number =>
+  Object.values(tally).reduce((sum, entry) => sum + entry.chars, 0)
+
+// Run one ledger write; the ledger only observes, so its failure is swallowed
+// rather than allowed to fail the turn or the model request it rides on.
+const ledgerSafely = async (write: () => Promise<unknown>): Promise<void> => {
+  try {
+    await write()
+  } catch {
+    // dropped: a missing ledger line beats a failed turn
+  }
+}
 
 // --- T1 viewport spike: a demo pane holding one viewport over 500 lines -----
 // The demo pane's tree, top to bottom (row numbers matter for the wheel math):
@@ -240,6 +257,10 @@ export const register: Register = (on, options) => {
       name: 'xray-mod-count',
       description: 'Show or set how xray-mod counts tokens: estimate | exact',
     })
+    await $.command.register({
+      name: 'xray-mod-turns',
+      description: 'The turn ledger: what each recent turn and step cost and added',
+    })
 
     return next(e)
   })
@@ -385,6 +406,16 @@ export const register: Register = (on, options) => {
     return { text: lines.join('\n') }
   })
 
+  // /xray-mod-turns: the turn ledger as text, newest turn first (the Turns
+  // view, T5b, will draw the same data in the pane). Numbers are the API's
+  // own usage per request; "added" is the tally's estimate (chars÷4).
+  on('command.run', { command: 'xray-mod-turns' }, async $ => {
+    const list = await read($, turns)
+    if (list.length === 0) return { text: 'No turns recorded yet: the ledger starts with the next turn.' }
+
+    return { text: formatLedger(list, fmt).join('\n').trimEnd() }
+  })
+
   // /xray-mod and its short alias /xrm share one handler (openCommand, above).
   on('command.run', { command: 'xray-mod' }, openCommand)
   on('command.run', { command: 'xrm' }, openCommand)
@@ -402,23 +433,69 @@ export const register: Register = (on, options) => {
     return ran
   }).catch(($, e, next) => next(e)) // an observer never blocks a tool
 
+  // --- T5a turn ledger (ledger.ts): main-loop turns only ---------------------
+  // A turn opens an entry; its steps and its end fill it in.
+  on('turn.start', async ($, e, next) => {
+    const started = await next(e)
+    if (!e.agentId) {
+      const at = await $.clock.now()
+      await ledgerSafely(() => update($, turns, list => startTurn(list, { turnId: e.turnId, at, prompt: e.text })))
+    }
+
+    return started
+  }).catch(($, e, next) => next(e)) // an observer never blocks a turn
+
+  on('turn.complete', async ($, e, next) => {
+    const done = await next(e)
+    if (!e.agentId) {
+      const tallyChars = totalChars((await read($, attribution)).tally)
+      await ledgerSafely(() =>
+        update($, turns, list => completeTurn(list, e.turnId, { durationMs: e.durationMs, reason: e.reason, tallyChars })),
+      )
+    }
+
+    return done
+  }).catch(($, e, next) => next(e))
+
   // turn.step streams, so its hook is an async generator forwarding the chunks.
+  // Main thread, each step:
+  //   1. mid-turn (index > 0): measure, since everything since the last
+  //      request is in the window now
+  //   2. ledger: note the step and the tally's size before the request
+  //   3. forward the request; its result arrives once the stream ends
+  //   4. ledger: the step's usage and the tools its response asked for
+  // Subagents run in windows of their own: log their steps, don't measure them.
   on('turn.step', async function* ($, e, next) {
     if (e.agentId) {
-      // Subagents run in windows of their own: log their steps, don't measure them.
       await pushShift($, {
         at: await $.clock.now(),
         cause: `subagent step ${e.index}`,
         changes: `${e.messageCount} msgs, own window`,
         agentId: e.agentId,
       })
-    } else if (e.index > 0) {
-      // Main thread, mid-turn: everything since the last request is in the window now.
-      const cause = causes.splice(0).join(', ') || 'between requests'
-      enqueue($, 'summary', cause)
+
+      return yield* next(e)
     }
 
-    return yield* next(e)
+    if (e.index > 0) {
+      const cause = causes.splice(0).join(', ') || 'between requests' //                    1
+      enqueue($, 'summary', cause)
+    }
+    const startedAt = await $.clock.now() //                                                 2
+    const tallyChars = totalChars((await read($, attribution)).tally)
+    await ledgerSafely(() =>
+      update($, turns, list => startStep(list, e.turnId, { index: e.index, at: startedAt, tallyChars })),
+    )
+
+    const result = yield* next(e) //                                                          3
+
+    const endedAt = await $.clock.now() //                                                   4
+    const tools = result.toolUses.map(use => use.name)
+    await ledgerSafely(() =>
+      update($, turns, list => finishStep(list, e.turnId, e.index, { at: endedAt, usage: result.usage, tools })),
+    )
+
+    return result
   })
 
   // After each main turn, when the context fill moved: the exact count.
