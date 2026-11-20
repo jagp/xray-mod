@@ -34,11 +34,12 @@ const turns = atom({ plugin: 'xray-mod', key: 'turns' } as const, [])
 const totalChars = (tally: Readonly<Record<string, { chars: number }>>): number =>
   Object.values(tally).reduce((sum, entry) => sum + entry.chars, 0)
 
-// Run one ledger write; the ledger only observes, so its failure is swallowed
-// rather than allowed to fail the turn or the model request it rides on.
-const ledgerSafely = async (write: () => Promise<unknown>): Promise<void> => {
+// Run an observer's work (a clock read, a tally read, a ledger or log write)
+// and swallow any failure, so it can never fail the turn or the model request
+// it rides on. Its reads go inside too: a read can reject as well as a write.
+const quietly = async (work: () => Promise<unknown>): Promise<void> => {
   try {
-    await write()
+    await work()
   } catch {
     // dropped: a missing ledger line beats a failed turn
   }
@@ -438,8 +439,10 @@ export const register: Register = (on, options) => {
   on('turn.start', async ($, e, next) => {
     const started = await next(e)
     if (!e.agentId) {
-      const at = await $.clock.now()
-      await ledgerSafely(() => update($, turns, list => startTurn(list, { turnId: e.turnId, at, prompt: e.text })))
+      await quietly(async () => {
+        const at = await $.clock.now()
+        await update($, turns, list => startTurn(list, { turnId: e.turnId, at, prompt: e.text }))
+      })
     }
 
     return started
@@ -448,10 +451,12 @@ export const register: Register = (on, options) => {
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
     if (!e.agentId) {
-      const tallyChars = totalChars((await read($, attribution)).tally)
-      await ledgerSafely(() =>
-        update($, turns, list => completeTurn(list, e.turnId, { durationMs: e.durationMs, reason: e.reason, tallyChars })),
-      )
+      await quietly(async () => {
+        const tallyChars = totalChars((await read($, attribution)).tally)
+        await update($, turns, list =>
+          completeTurn(list, e.turnId, { durationMs: e.durationMs, reason: e.reason, tallyChars }),
+        )
+      })
     }
 
     return done
@@ -465,14 +470,18 @@ export const register: Register = (on, options) => {
   //   3. forward the request; its result arrives once the stream ends
   //   4. ledger: the step's usage and the tools its response asked for
   // Subagents run in windows of their own: log their steps, don't measure them.
+  // Everything but the request itself runs `quietly`: this hook has no .catch,
+  // so an unguarded throw here would fail the model request.
   on('turn.step', async function* ($, e, next) {
     if (e.agentId) {
-      await pushShift($, {
-        at: await $.clock.now(),
-        cause: `subagent step ${e.index}`,
-        changes: `${e.messageCount} msgs, own window`,
-        agentId: e.agentId,
-      })
+      await quietly(async () =>
+        pushShift($, {
+          at: await $.clock.now(),
+          cause: `subagent step ${e.index}`,
+          changes: `${e.messageCount} msgs, own window`,
+          agentId: e.agentId,
+        }),
+      )
 
       return yield* next(e)
     }
@@ -481,19 +490,19 @@ export const register: Register = (on, options) => {
       const cause = causes.splice(0).join(', ') || 'between requests' //                    1
       enqueue($, 'summary', cause)
     }
-    const startedAt = await $.clock.now() //                                                 2
-    const tallyChars = totalChars((await read($, attribution)).tally)
-    await ledgerSafely(() =>
-      update($, turns, list => startStep(list, e.turnId, { index: e.index, at: startedAt, tallyChars })),
-    )
+    await quietly(async () => { //                                                          2
+      const startedAt = await $.clock.now()
+      const tallyChars = totalChars((await read($, attribution)).tally)
+      await update($, turns, list => startStep(list, e.turnId, { index: e.index, at: startedAt, tallyChars }))
+    })
 
     const result = yield* next(e) //                                                          3
 
-    const endedAt = await $.clock.now() //                                                   4
-    const tools = result.toolUses.map(use => use.name)
-    await ledgerSafely(() =>
-      update($, turns, list => finishStep(list, e.turnId, e.index, { at: endedAt, usage: result.usage, tools })),
-    )
+    await quietly(async () => { //                                                          4
+      const endedAt = await $.clock.now()
+      const tools = result.toolUses.map(use => use.name)
+      await update($, turns, list => finishStep(list, e.turnId, e.index, { at: endedAt, usage: result.usage, tools }))
+    })
 
     return result
   })
