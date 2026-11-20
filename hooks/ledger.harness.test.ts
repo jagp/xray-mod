@@ -67,9 +67,10 @@ test('T5a ledger: a main-loop turn and its steps reach /xray-mod-turns', async (
 
   expect(lines[0]).toBe('▸ 4.2s · answer · list the files')
   // Step 0: its usage, Bash, and the 2,000-char tool result it set off (+500).
-  expect(lines[2]).toMatch(/^0\s+100\s+2\.0k\s+30\.0k\s+50\s+\+500\s+Bash$/)
+  // Its time: the clock read once before the request and once after (1s apart).
+  expect(lines[2]).toMatch(/^0\s+100\s+2\.0k\s+30\.0k\s+50\s+\+500\s+1\.0s\s+Bash$/)
   // Step 1: nothing landed between it and the turn's end.
-  expect(lines[3]).toMatch(/^1\s+40\s+900\s+32\.0k\s+120\s+\+0$/)
+  expect(lines[3]).toMatch(/^1\s+40\s+900\s+32\.0k\s+120\s+\+0\s+1\.0s$/)
   expect(lines[4]).toMatch(/^total\s+140\s+2\.9k\s+62\.0k\s+170$/)
   expect(lines).toHaveLength(5) // one turn, two main-loop steps: the subagent's isn't there
 })

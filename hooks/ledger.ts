@@ -116,7 +116,10 @@ export const formatLedger = (turns: readonly TurnEntry[], fmt: (n: number) => st
   const num = (n: number | undefined, width: number) => (n === undefined ? '—' : fmt(n)).padStart(width)
   const usageCells = (usage: StepUsage | null) =>
     `${num(usage?.uncached, 9)}${num(usage?.cacheWrite, 8)}${num(usage?.cacheRead, 8)}${num(usage?.output, 7)}`
-  const head = `${'step'.padEnd(6)}${'uncached'.padStart(9)}${'write'.padStart(8)}${'read'.padStart(8)}${'out'.padStart(7)}${'added'.padStart(8)}  tools`
+  const head = `${'step'.padEnd(6)}${'uncached'.padStart(9)}${'write'.padStart(8)}${'read'.padStart(8)}${'out'.padStart(7)}${'added'.padStart(8)}${'time'.padStart(7)}  tools`
+  // A step's wall time: request sent to response read, in seconds.
+  const time = (step: StepEntry) =>
+    (step.endedAt === undefined ? '—' : `${((step.endedAt - step.startedAt) / 1000).toFixed(1)}s`).padStart(7)
 
   return [...turns]
     .reverse()
@@ -127,7 +130,7 @@ export const formatLedger = (turns: readonly TurnEntry[], fmt: (n: number) => st
       const steps = turn.steps.map((step, position) => {
         const added = addedTokens(turn, position)
         const addedCell = (added === undefined ? '—' : `+${fmt(added)}`).padStart(8)
-        return `${String(step.index).padEnd(6)}${usageCells(step.usage)}${addedCell}  ${step.tools.join(', ')}`.trimEnd()
+        return `${String(step.index).padEnd(6)}${usageCells(step.usage)}${addedCell}${time(step)}  ${step.tools.join(', ')}`.trimEnd()
       })
 
       return [title, head, ...steps, `${'total'.padEnd(6)}${usageCells(turnUsage(turn))}`, '']

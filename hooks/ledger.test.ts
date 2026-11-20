@@ -59,6 +59,6 @@ test('the ledger keeps only the last TURN_CAP turns', () => {
 test('the text lists the newest turn first, each step, and the total', () => {
   const lines = formatLedger(twoSteps(), String)
   expect(lines[0]).toBe('▸ 5.5s · answer · fix the thing')
-  expect(lines[2]).toBe(`0     ${'100'.padStart(9)}${'2000'.padStart(8)}${'30000'.padStart(8)}${'50'.padStart(7)}${'+200'.padStart(8)}  Bash, Read`)
+  expect(lines[2]).toBe(`0     ${'100'.padStart(9)}${'2000'.padStart(8)}${'30000'.padStart(8)}${'50'.padStart(7)}${'+200'.padStart(8)}${'2.0s'.padStart(7)}  Bash, Read`)
   expect(lines[4]).toBe(`total ${'140'.padStart(9)}${'2900'.padStart(8)}${'62000'.padStart(8)}${'170'.padStart(7)}`)
 })
