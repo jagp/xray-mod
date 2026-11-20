@@ -74,3 +74,28 @@ test('T5a ledger: a main-loop turn and its steps reach /xray-mod-turns', async (
   expect(lines[4]).toMatch(/^total\s+140\s+2\.9k\s+62\.0k\s+170$/)
   expect(lines).toHaveLength(5) // one turn, two main-loop steps: the subagent's isn't there
 })
+
+test("a failing observer never fails the model request it rides on", async ($, on) => {
+  // A clock that fails: the step's result must still come back, on the main
+  // loop and a subagent's.
+  // What this cannot prove: that register.tsx#quietly is what saves it. The
+  // engine skips a hook that throws and runs what is beneath it instead (a
+  // throwing clock.now hook here, or a throwing turn.step hook in the mod), so
+  // this passes with the guard removed too (checked 2026-11-19). The guard's
+  // own job is to keep the rest of the hook running: the step stays in the
+  // ledger and the shift log even when one read fails.
+  on('clock.now', () => {
+    throw new Error('clock down')
+  })
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [], stopReason: 'end_turn' as never, usage: null }
+  })
+
+  for (const agentId of [undefined, 'sub-1']) {
+    const stream = $.turn.step({ turnId: 't1', index: 0, model: 'test-model', messageCount: 1, ...(agentId ? { agentId } : {}) })
+    // Drain by hand: the generator's final next() carries its return value.
+    let step = await stream.next()
+    while (!step.done) step = await stream.next()
+    expect(step.value.answer).toBe('ok')
+  }
+})
