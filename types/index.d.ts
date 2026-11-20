@@ -65,6 +65,37 @@ export type Tally = { source: Source; item: string; chars: number; calls: number
 
 export type ViewportState = { offset: number; collapsed: boolean }
 
+// --- T5a turn ledger (hooks/ledger.ts) ---------------------------------------
+
+// What one model request cost, as the API reported it (TurnUsage, renamed).
+export type StepUsage = {
+  uncached: number //   input read neither from nor into the prompt cache
+  cacheWrite: number // input written to the cache
+  cacheRead: number //  input the cache served
+  output: number
+}
+
+// One model request inside a turn.
+export type StepEntry = {
+  index: number
+  startedAt: number
+  endedAt?: number //   absent while the request is in flight
+  usage: StepUsage | null // null: no response, or one without usage
+  tools: string[] //    the tool calls the response asked for, by name
+  tallyAtStart: number // the attribution tally's chars when the step began
+}
+
+// One main-loop turn: a prompt, its steps, how it ended.
+export type TurnEntry = {
+  turnId: string
+  startedAt: number
+  prompt: string //     the first words of what started it ("" for a continuation)
+  steps: StepEntry[]
+  durationMs?: number // absent while the turn runs
+  reason?: string //    answer | aborted | refusal | error
+  tallyAtEnd?: number // the tally's chars when the turn completed
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'xray-mod': {
@@ -75,6 +106,8 @@ declare module 'claude-code' {
       viewports: Record<string, ViewportState>
       // Which table rows are open in the pane, keyed by contributions.ts Node.key.
       expanded: Record<string, boolean>
+      // The last turns of the main loop, oldest first (hooks/ledger.ts#TURN_CAP).
+      turns: TurnEntry[]
     }
   }
 }
