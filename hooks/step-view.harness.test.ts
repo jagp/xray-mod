@@ -77,7 +77,9 @@ test("the wheel under a short step's rows scrolls the pane, not the viewport", a
   await ui.press({ key: 'turn/t1' })
   await ui.press({ key: 'turn/t1/1' }) // step 1: title at row 8, body rows 9-10
   // Row 15: inside the viewport's full twelve, but past its two rows.
-  expect(await kit.scrollAt(15, 3)).not.toEqual({})
+  await kit.scrollAt(15, 3)
+  expect(kit.paneScrolls()).toBe(1)
+  expect(JSON.stringify(await ui.drawn({ in: 'step' }))).toContain('1–2/2') // the viewport didn't move
   await ui.unmount()
 })
 

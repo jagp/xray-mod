@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, UiOpenResult } from 'claude-code'
+import type { EngineInterface, Hook, Register, UiOpenResult } from 'claude-code'
 
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
@@ -10,7 +10,7 @@ import type { Row as AttributionRow } from './attribution'
 import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
-import { cachedViewport, laidOut, nextState, sliceProps } from './viewport-host'
+import { bodyRows, cachedViewport, laidOut, nextState, sliceProps } from './viewport-host'
 import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
 import { rowText } from './viewport-layout'
 import type { ViewDocument } from './viewport-layout'
@@ -94,6 +94,38 @@ const copyViewport = async ($: EngineInterface, key: string, surface: Surface) =
 const drawsClient = (surface: Surface) => surface === 'terminal' || surface === 'desktop'
 
 type Elements = ReturnType<EngineInterface['ui']['resolve']>
+// A ui.scroll hook's input (wheelScrollsViewport, below).
+type WheelInput = Parameters<Hook<'ui.scroll'>>[1]
+
+// One pane's wheel around the viewport `key` drawn in it; both panes'
+// ui.scroll hooks ask this, then pass the tick on (next) unless it is
+// taken. (The engine wants each hook a literal with $ and next used in
+// place, so the shared part is this question, not a hook.)
+//   1. a person's tick whose pointer is over the viewport's body: scroll the
+//      viewport and answer true (the hook then leaves the pane where it is)
+//   2. any other: remember where the pane goes, and answer false
+//   - `bodyTop`: the pane tree row the body starts at, undefined when the
+//     viewport isn't drawn (another tab, no step open)
+//   - the body spans only the rows drawn: fewer than its height for a
+//     short document (viewport-host.ts#bodyRows), none when collapsed
+const wheelScrollsViewport = async (
+  $: EngineInterface,
+  e: WheelInput,
+  key: string,
+  bodyTop: () => Promise<number | undefined>,
+): Promise<boolean> => {
+  const row = e.origin.kind === 'person' ? e.pointer?.row : undefined
+  const top = row === undefined ? undefined : await bodyTop()
+  const isCollapsed = ((await read($, viewports))[key] ?? INITIAL).collapsed
+  if (row !== undefined && top !== undefined && !isCollapsed && isOverViewport(paneOffsets[e.requestId] ?? 0, row, top, bodyRows(key))) {
+    await applyToViewport($, key, { type: 'scroll', by: e.by }) //  1
+
+    return true
+  }
+  paneOffsets[e.requestId] = e.offset //                             2
+
+  return false
+}
 
 // Draw one viewport from its props (viewport-host.ts#sliceProps):
 //   - terminal / desktop: the Client (viewport.tsx), title row + body rows
@@ -172,10 +204,11 @@ export const DEMO_DOCUMENT: ViewDocument = {
     },
   ],
 }
-// The pane's own scroll offset as last passed through ui.scroll; the wheel
-// pointer's row is relative to what the pane shows, so we need it to find the
-// row in the pane's full tree (viewport-model.ts#isOverViewport).
-let demoPaneOffset = 0
+// Each pane's own scroll offset (by requestId) as last passed through
+// ui.scroll; the wheel pointer's row is relative to what the pane shows, so
+// we need it to find the row in the pane's full tree
+// (viewport-model.ts#isOverViewport, wheelScrollsViewport).
+const paneOffsets: Record<string, number> = {}
 
 // --- The Turns tab's step viewport (T6) ------------------------------------
 // One viewport, under the step line it opens from, over that step's rows.
@@ -187,10 +220,8 @@ const STEP_NOTE = '"added" also counts engine injections the transcript does not
 // and count row, the tabs, a blank (the 'Pane' ui.render hook, below).
 const PANE_HEAD_ROWS = 4
 // The main pane's tree row where the open step viewport's body starts, set
-// as the pane draws (undefined: none open), and the pane's scroll offset as
-// last passed through ui.scroll: the wheel routing's two inputs.
+// as the pane draws (undefined: none open): the wheel routing's input.
 let stepBodyTop: number | undefined
-let mainPaneOffset = 0
 
 // Where a step ends: the next step's start anchor, or the turn's end for its
 // last step (undefined while the turn runs).
@@ -419,6 +450,7 @@ export const register: Register = (on, options) => {
   // with /xray-mod-count, reloads this module, so reading it once here is enough.
   countMode = toCountMode(options.countMode)
 
+
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'xray-mod',
@@ -518,27 +550,10 @@ export const register: Register = (on, options) => {
     return props ? { props } : {}
   })
 
-  // The wheel reaches the pane, never the Client. A person's tick whose
-  // pointer is over the viewport body scrolls the viewport and the pane stays
-  // put (returning without next() leaves the pane where it is); any other
-  // scroll moves the pane as usual, and we remember where it went.
-  on('ui.scroll', { component: 'Pane', requestId: DEMO_PANE }, async ($, e, next) => {
-    const state = (await read($, viewports))[DEMO_KEY] ?? INITIAL
-    const isOnViewport =
-      e.origin.kind === 'person' &&
-      e.pointer !== undefined &&
-      !state.collapsed &&
-      isOverViewport(demoPaneOffset, e.pointer.row, DEMO_BODY_TOP, DEMO_HEIGHT)
-
-    if (isOnViewport) {
-      await applyToViewport($, DEMO_KEY, { type: 'scroll', by: e.by })
-
-      return {}
-    }
-    demoPaneOffset = e.offset
-
-    return next(e)
-  })
+  // The wheel reaches the pane, never the Client (wheelScrollsViewport).
+  on('ui.scroll', { component: 'Pane', requestId: DEMO_PANE }, async ($, e, next) =>
+    (await wheelScrollsViewport($, e, DEMO_KEY, async () => DEMO_BODY_TOP)) ? {} : next(e),
+  )
 
   // Every row on its way into the transcript: let it be stored, then classify
   // it. Observe only; a failure here must never cost the session a row.
@@ -711,27 +726,10 @@ export const register: Register = (on, options) => {
     return done
   }).catch(($, e, next) => next(e))
 
-  // The main pane's wheel: over the open step viewport's body (Turns tab),
-  // a person's tick scrolls the viewport and the pane stays put; anywhere
-  // else the pane scrolls as usual, and we remember where it went.
-  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    const state = (await read($, viewports))[STEP_KEY] ?? INITIAL
-    const isOnViewport =
-      e.origin.kind === 'person' &&
-      e.pointer !== undefined &&
-      stepBodyTop !== undefined &&
-      !state.collapsed &&
-      (await read($, tab)) === 'turns' &&
-      isOverViewport(mainPaneOffset, e.pointer.row, stepBodyTop, STEP_HEIGHT)
-    if (isOnViewport) {
-      await applyToViewport($, STEP_KEY, { type: 'scroll', by: e.by })
-
-      return {}
-    }
-    mainPaneOffset = e.offset
-
-    return next(e)
-  })
+  // The main pane's wheel: the open step viewport, on the Turns tab only.
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) =>
+    (await wheelScrollsViewport($, e, STEP_KEY, async () => ((await read($, tab)) === 'turns' ? stepBodyTop : undefined))) ? {} : next(e),
+  )
 
   // The opener: a live percentage pill beside the footer's mode labels.
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {

@@ -49,6 +49,15 @@ export const laidOut = async (
 
 export const cachedViewport = (key: string): Laid | undefined => laid.get(key)
 
+// The body rows the viewport `key` draws: its height, or fewer for a
+// document shorter than that (register.tsx#drawViewport sizes its Client the
+// same way); 0 before it is first drawn.
+export const bodyRows = (key: string): number => {
+  const entry = laid.get(key)
+
+  return entry ? Math.min(entry.height, entry.layout.rows.length) : 0
+}
+
 export const forgetViewport = (key: string): void => {
   laid.delete(key)
 }
