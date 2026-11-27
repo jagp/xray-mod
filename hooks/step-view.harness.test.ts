@@ -183,6 +183,22 @@ test('after a compaction an open step reads afresh and says its rows are gone', 
   await later.unmount()
 })
 
+test('a step that read as gone reads again when it is reopened', async ($, on) => {
+  const kit = await stepViewKit($, on)
+  await readThenAnswer(kit, $)
+  const ui = await kit.mount('terminal')
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'turn/t1' })
+  kit.compact() // a momentary deny
+  await ui.press({ key: 'turn/t1/0' })
+  expect(JSON.stringify(await ui.drawn({ in: 'step' }))).toContain('No longer in the transcript')
+  kit.compact(false)
+  await ui.press({ key: 'turn/t1/0' }) // closed
+  await ui.press({ key: 'turn/t1/0' }) // open again: same anchors and width
+  expect(JSON.stringify(await ui.drawn({ in: 'step' }))).toContain('Read · input')
+  await ui.unmount()
+})
+
 test("a turn that never completed ends at the next turn's first step", async ($, on) => {
   const kit = await stepViewKit($, on)
   // Turn t1: its prompt and one step's answer, then no turn.complete (a

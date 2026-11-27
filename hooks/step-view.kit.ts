@@ -4,7 +4,7 @@
 // The kit stands in for the transcript: `store` passes each row through the
 // plugin's session.append hook under the uuid given, then keeps what
 // session.messages({ after }) reads of it in `rows`; a uuid it no longer
-// holds (or any, once `compact()` has run) answers { deny }. (The real
+// holds (or any, while `compact()` holds) answers { deny }. (The real
 // engine's anchoring, "listed or not", can only be checked live.)
 
 import type { SessionMessage } from 'claude-code'
@@ -101,7 +101,7 @@ export const stepViewKit = async ($: Engine, on: On) => {
   await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
   await settle()
 
-  return { rows, store, step, mount, scrollAt, compact: () => (isCompacted = true), paneScrolls: () => paneScrolls, reads: () => reads }
+  return { rows, store, step, mount, scrollAt, compact: (isOn = true) => (isCompacted = isOn), paneScrolls: () => paneScrolls, reads: () => reads }
 }
 
 // One turn, two steps (the fixture most tests open):

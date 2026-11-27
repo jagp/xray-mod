@@ -923,10 +923,13 @@ export const register: Register = (on, options) => {
     // A step line opens (or closes) that step's rows in a viewport beneath
     // it (T6); one step at a time, kept in the `stepView` atom. Every step
     // shares the one viewport key, so a pick also puts its scroll and
-    // collapse back to the start: each step opens at its own top.
+    // collapse back to the start: each step opens at its own top. It drops
+    // the cached document too, so a reopened step reads again (a read
+    // denied for a moment shows "gone" only until then).
     const openStep = await read($, stepView)
     const isStepOpen = (turnId: string, position: number) => openStep?.turnId === turnId && openStep.position === position
     const pickStep = async (turnId: string, position: number) => {
+      forgetViewport(STEP_KEY)
       await update($, viewports, all => ({ ...all, [STEP_KEY]: INITIAL }))
       await update($, stepView, () => (isStepOpen(turnId, position) ? null : { turnId, position }))
     }
