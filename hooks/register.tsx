@@ -101,9 +101,11 @@ export const POP_PANE = 'xray-mod-view'
 // plugin-authoring reference) or is refused, and a large tool result lays
 // out to thousands of rows. So the rows stop at a character budget under
 // that bound, each row also costing what its Text adds serialized (type,
-// key, style props), and at a row count well under the node bound. The rest
-// are in the pane's own copy (viewport-layout.ts#withinBudget).
-const POP_BUDGET = { chars: 80_000, rows: 2_000, rowCost: 60 }
+// key, props: measured by popout.harness.test.ts's one-character rows at
+// about 32 a row, 72 back when false style props were drawn), and at a row count well
+// under the node bound. The rest are in the pane's own copy
+// (viewport-layout.ts#withinBudget).
+const POP_BUDGET = { chars: 80_000, rows: 2_000, rowCost: 80 }
 // The document popped out, kept at press time (a step's cached document is
 // dropped when another step is picked). Module memory: a reload empties it,
 // and the pane then says so.
@@ -166,11 +168,12 @@ const wheelScrollsViewport = async (
 }
 
 // Laid-out rows as Text rows, each styled as its layout says (a heading
-// bold, a fence or quote dim), keyed under `key`: the fallback's body and
+// bold, a fence or quote dim; a style a row lacks is left out, not drawn
+// false, which keeps a long pop-out's tree small), keyed under `key`: the fallback's body and
 // the pop-out's (viewport.tsx draws the same for the Client).
 const rowTexts = (Text: Elements['Text'], key: string, rows: readonly LineRow[], gutterWidth: number) =>
   rows.map((row, index) => (
-    <Text key={`${key}/row-${index}`} bold={row.style === 'heading'} dimColor={row.style === 'dim'}>
+    <Text key={`${key}/row-${index}`} bold={row.style === 'heading' || undefined} dimColor={row.style === 'dim' || undefined}>
       {rowText(row, gutterWidth)}
     </Text>
   ))
@@ -483,7 +486,7 @@ const enqueue = (
 const setCountMode = async ($: EngineInterface, mode: CountMode) => {
   enqueue($, detailOf(mode), `count mode → ${mode}`, { isForced: true }) //     1
   await queue
-  if (popped) await $.ui.close({ id: POP_PANE }) // a document held: the pop-out is up
+  if (popped) await quietly(() => $.ui.close({ id: POP_PANE })) // a document held: the pop-out is up; a refused close mustn't stop the switch
   await $.config.set({ key: 'xray-mod.countMode', value: mode }) //            2
 }
 
@@ -619,7 +622,7 @@ export const register: Register = (on, options) => {
 
   // The pop-out pane (T7): the popped document laid out at this pane's own
   // width, every row a plain Text (no Client: the pane scrolls itself), up
-  // to POP_ROWS. Reading `popout` redraws it at each pop-out.
+  // to POP_BUDGET. Reading `popout` redraws it at each pop-out.
   //   1. its own close and copy first: the keyboard may stay with the
   //      main pane the [open] click was in (a focus the person holds is
   //      refused), so Escape is not the only way out
@@ -632,9 +635,9 @@ export const register: Register = (on, options) => {
     const { rows, gutterWidth } = layout(document, e.props.bodyColumns)
     const shownRows = withinBudget(rows, gutterWidth, POP_BUDGET)
     const hidden = rows.length - shownRows.length
-    // A plugin's hooks don't hear its own $.ui.close (the ui.close hook,
-    // below, is for the person's closes), so this close forgets the document
-    // itself, once the close went through (a refusal rejects).
+    // This close forgets the document itself, once the close went through
+    // (a refusal rejects), rather than counting on the ui.close hook below
+    // hearing a close this plugin raised (in the test kit it did not).
     const closePopout = async () => {
       await $.ui.close({ id: POP_PANE })
       popped = undefined
@@ -657,9 +660,9 @@ export const register: Register = (on, options) => {
     )
   })
 
-  // Closed by the person (Escape, its close mark): forget the document, once
-  // the close went through (a later hook may refuse it and keep the pane up).
-  // Its own close button forgets it there (closePopout, above).
+  // Closed (Escape, the close mark, its close button): forget the document,
+  // once the close went through (a later hook may refuse it and keep the
+  // pane up). The close button also forgets it itself (closePopout, above).
   on('ui.close', async ($, e, next) => {
     const done = await next(e)
     if (e.id === POP_PANE) popped = undefined
