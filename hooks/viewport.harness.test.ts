@@ -125,8 +125,11 @@ test('T6 viewport on mobile: no Client, the same slice as rows, page buttons', a
   await ui.press({ key: 'demo/up' })
   expect(await text()).toContain(`1–12/${TOTAL}`)
 
-  // Collapse hides the rows and the page buttons; copy still copies.
+  // Collapse hides the rows and the page buttons; copy still copies. The
+  // toggle is a word, not the Client's "[−]" (a Button draws its own frame).
+  expect((await ui.find({ key: 'demo/toggle' } as never))?.text).toBe('collapse')
   await ui.press({ key: 'demo/toggle' })
+  expect((await ui.find({ key: 'demo/toggle' } as never))?.text).toBe('expand')
   expect(await text()).not.toContain('Viewport demo')
   expect(await ui.find({ key: 'demo/down' } as never)).toBeUndefined()
   await ui.press({ key: 'demo/copy' })

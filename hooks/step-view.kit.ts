@@ -88,7 +88,7 @@ export const stepViewKit = async ($: Engine, on: On) => {
     let next = await stream.next()
     while (!next.done) next = await stream.next()
   }
-  const mount = (surface: 'terminal' | 'desktop', columns = 100) =>
+  const mount = (surface: 'terminal' | 'desktop' | 'mobile', columns = 100) =>
     $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: paneProps(columns) })
   // A person's wheel tick at a pane row (the pane itself unscrolled).
   const scrollAt = (row: number, by: number) =>

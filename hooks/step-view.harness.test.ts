@@ -70,6 +70,20 @@ test("a narrow pane's step viewport keeps its title controls on one row", async 
   await ui.unmount()
 })
 
+test('on mobile a step that fits its viewport has no page buttons', async ($, on) => {
+  const kit = await stepViewKit($, on)
+  await readThenAnswer(kit, $)
+  const ui = await kit.mount('mobile')
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'turn/t1' })
+  await ui.press({ key: 'turn/t1/1' }) // two rows
+  expect(await ui.find({ key: 'step/down' } as never)).toBeUndefined()
+  expect(await ui.find({ key: 'step/copy' } as never)).toBeDefined()
+  await ui.press({ key: 'turn/t1/0' }) // twenty-five rows
+  expect(await ui.find({ key: 'step/down' } as never)).toBeDefined()
+  await ui.unmount()
+})
+
 test('a step opened after another starts at its own top, not where the last one was left', async ($, on) => {
   const kit = await stepViewKit($, on)
   await readThenAnswer(kit, $)

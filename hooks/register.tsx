@@ -149,6 +149,9 @@ const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, 
   const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed, columns > 0 ? columns : Infinity)
   const title = bar.text.slice(0, bar.hits[1]?.from ?? bar.text.length).trimEnd()
   const scroll = (by: number) => applyToViewport($, key, { type: 'scroll', by })
+  // Page buttons only when there is somewhere to page to: open, and longer
+  // than the viewport. The toggle is a word (a Button draws its own frame).
+  const canPage = !props.collapsed && props.total > props.height
 
   return (
     <Box key={key} flexDirection="column">
@@ -159,9 +162,9 @@ const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, 
         </Text>
       ))}
       <Box>
-        {!props.collapsed && <Button key={`${key}/up`} label="▲ page" onPress={() => scroll(-props.height)} />}
-        {!props.collapsed && <Button key={`${key}/down`} label="▼ page" onPress={() => scroll(props.height)} />}
-        <Button key={`${key}/toggle`} label={props.collapsed ? '[+]' : '[−]'} onPress={() => applyToViewport($, key, { type: 'toggle' })} />
+        {canPage && <Button key={`${key}/up`} label="▲ page" onPress={() => scroll(-props.height)} />}
+        {canPage && <Button key={`${key}/down`} label="▼ page" onPress={() => scroll(props.height)} />}
+        <Button key={`${key}/toggle`} label={props.collapsed ? 'expand' : 'collapse'} onPress={() => applyToViewport($, key, { type: 'toggle' })} />
         <Button key={`${key}/copy`} label="copy" onPress={() => copyViewport($, key, surface)} />
       </Box>
     </Box>
