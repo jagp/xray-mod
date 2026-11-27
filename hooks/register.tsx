@@ -921,10 +921,13 @@ export const register: Register = (on, options) => {
     // The Turns tab's rows, top to bottom, each one drawn row (lines are
     // cut to width), so the open step viewport's place in the pane is its
     // index here plus the PANE_HEAD_ROWS above the tab: the wheel needs it.
+    // Built only while the Turns tab shows: an open step reads the transcript
+    // whenever its anchors move (a running step, on every stored row).
     const turnRows: JSX.Element[] = []
+    const isTurnsView = view === 'turns'
     stepBodyTop = undefined
-    if (ledger.length === 0) turnRows.push(<Text key="no-turns" dimColor>No turns yet: the ledger starts with the next turn.</Text>)
-    for (const turn of [...ledger].reverse()) {
+    if (isTurnsView && ledger.length === 0) turnRows.push(<Text key="no-turns" dimColor>No turns yet: the ledger starts with the next turn.</Text>)
+    for (const turn of isTurnsView ? [...ledger].reverse() : []) {
       const key = `turn/${turn.turnId}`
       const isOpen = open[key] === true
       turnRows.push(<Button key={key} plain label={turnTitle(turn, isOpen ? '▾' : '▸', columns)} onPress={() => toggle(key)} />)

@@ -41,7 +41,8 @@ type On = Parameters<Parameters<typeof import('claude-code/testing').test>[1]>[1
 //   2. turns and steps that answer at once
 //   3. the transcript (`rows`), its messages() reads and their compaction
 //   4. `store`, `step`, `mount` and `scrollAt` helpers over all that, and a
-//      count of the wheel ticks the pane itself took (`paneScrolls`)
+//      count of the wheel ticks the pane itself took (`paneScrolls`) and of
+//      the transcript reads (`reads`)
 export const stepViewKit = async ($: Engine, on: On) => {
   let now = 0
   on('clock.now', () => ({ value: (now += 1_000) })) //                                       1
@@ -59,7 +60,9 @@ export const stepViewKit = async ($: Engine, on: On) => {
 
   const rows: SessionMessage[] = [] //                                                        3
   let isCompacted = false
+  let reads = 0 // session.messages calls, for tests that want none
   on('session.messages', (_, e) => {
+    reads += 1
     const after = (e as { after?: string }).after
     const index = rows.findIndex(one => one.uuid === after)
     if (isCompacted || index === -1) return { value: { deny: `no row ${after}` } } as never
@@ -96,7 +99,7 @@ export const stepViewKit = async ($: Engine, on: On) => {
   await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
   await settle()
 
-  return { rows, store, step, mount, scrollAt, compact: () => (isCompacted = true), paneScrolls: () => paneScrolls }
+  return { rows, store, step, mount, scrollAt, compact: () => (isCompacted = true), paneScrolls: () => paneScrolls, reads: () => reads }
 }
 
 // One turn, two steps (the fixture most tests open):

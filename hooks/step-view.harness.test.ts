@@ -83,6 +83,24 @@ test("the wheel under a short step's rows scrolls the pane, not the viewport", a
   await ui.unmount()
 })
 
+test('an open step on the hidden Turns tab reads nothing from the transcript', async ($, on) => {
+  const kit = await stepViewKit($, on)
+  await readThenAnswer(kit, $)
+  const ui = await kit.mount('terminal')
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'turn/t1' })
+  await ui.press({ key: 'turn/t1/0' })
+  await ui.press({ key: 'tab-window' })
+  await ui.unmount()
+
+  // A fresh mount at another width, so a drawn step would have to read.
+  const before = kit.reads()
+  const later = await kit.mount('terminal', 90)
+  expect(await later.findAll({ type: 'Client' })).toHaveLength(0)
+  expect(kit.reads()).toBe(before)
+  await later.unmount()
+})
+
 test("another loop's row between steps doesn't become a step's anchor", async ($, on) => {
   const kit = await stepViewKit($, on)
   // A background agent's row lands after step 0's rows, before step 1.
