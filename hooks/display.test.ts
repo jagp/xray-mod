@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { columnBadges, pathTail, sourceHref, toCountMode } from './display'
+import { columnBadges, pathTail, resolveHref, toCountMode, toJumpTarget } from './display'
 
 test('the active column is never labelled exact', () => {
   expect(columnBadges('exact')).toEqual({ static: 'exact', active: '≈ chars÷4' })
@@ -18,7 +18,23 @@ test('paths keep the part that differs', () => {
   expect(pathTail('C:/x/CLAUDE.md', 3)).toBe('C:/x/CLAUDE.md')
 })
 
-test('a source link matches the tui-dashboard address', () => {
-  expect(sourceHref('C:\\Users\\jared\\My Rules\\a#b.md')).toBe('claudectl://open/C:/Users/jared/My%20Rules/a%23b.md')
-  expect(sourceHref('/home/me/CLAUDE.md')).toBe('file:///home/me/CLAUDE.md')
+test('claudectl: a Windows path gets the tui-dashboard address, any other a file URL', () => {
+  expect(resolveHref('C:\\Users\\jared\\My Rules\\a#b.md', undefined, 'claudectl')).toBe('claudectl://open/C:/Users/jared/My%20Rules/a%23b.md')
+  expect(resolveHref('/home/me/CLAUDE.md', undefined, 'claudectl')).toBe('file:///home/me/CLAUDE.md')
+})
+
+test('os: a file URL, the drive colon kept on Windows', () => {
+  expect(resolveHref('C:\\Users\\jared\\My Rules\\a#b.md', undefined, 'os')).toBe('file:///C:/Users/jared/My%20Rules/a%23b.md')
+  expect(resolveHref('/home/me/CLAUDE.md', 12, 'os')).toBe('file:///home/me/CLAUDE.md') // no line in a file URL
+})
+
+test('vscode is declared but not built yet: it links as os does', () => {
+  expect(resolveHref('C:\\x\\a.md', 3, 'vscode')).toBe(resolveHref('C:\\x\\a.md', 3, 'os'))
+})
+
+test('an unexpected jump target falls back to os', () => {
+  expect(toJumpTarget('claudectl')).toBe('claudectl')
+  expect(toJumpTarget('vscode')).toBe('vscode')
+  expect(toJumpTarget('Explorer')).toBe('os')
+  expect(toJumpTarget(undefined)).toBe('os')
 })

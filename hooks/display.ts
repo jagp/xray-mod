@@ -33,19 +33,35 @@ export const pathTail = (path: string, segments = 2): string => {
   return parts.length <= segments ? path : `…/${parts.slice(-segments).join('/')}`
 }
 
-// A link that opens a local file where it lives, the same address the
-// claude-tui-dashboard statusline builds (its statusline.js#localUrl):
-//   - a Windows path (drive letter): claudectl://open/C:/a%20b/c.md, which that
-//     plugin's registered handler opens as Explorer with the file selected
-//   - any other path: file:///..., which the OS file manager resolves
-// Each segment is percent-encoded (a space or # stops the terminal treating it
-// as a link) but the drive colon is kept, since encoding it breaks the link too.
-// A segment that can't be encoded (a lone UTF-16 half) becomes U+FFFD: that
-// one link goes dead, nothing throws.
-export const sourceHref = (path: string): string => {
-  const slashed = path.replace(/\\/g, '/')
+// Where a jump-to-definition link sends a local file (the jumpTarget
+// setting, plugin.json userConfig):
+//   - os: a file:/// URL, which the terminal hands the OS to open
+//   - claudectl: the claude-tui-dashboard's address, which that plugin's
+//     registered handler opens as Explorer with the file selected (Windows
+//     only: it needs that handler; elsewhere it links as os does)
+//   - vscode: declared, not built yet; it links as os does
+export type JumpTarget = 'os' | 'claudectl' | 'vscode'
+export const JUMP_TARGETS: readonly JumpTarget[] = ['os', 'claudectl', 'vscode']
+
+// The setting as stored; anything unexpected means os, which works anywhere.
+export const toJumpTarget = (value: unknown): JumpTarget =>
+  JUMP_TARGETS.find(target => target === value) ?? 'os'
+
+// A link that opens the file at `path` per `target` (above). `line` is for
+// a target that can open at a line; none built yet does (a file URL has no
+// place for one), so it is accepted and unused.
+//   1. backslashes to slashes; a Windows drive ("C:") kept apart
+//   2. each segment percent-encoded (a space or # stops the terminal
+//      treating it as a link), the drive colon kept, since encoding it
+//      breaks the link too; a segment that can't be encoded (a lone UTF-16
+//      half) becomes U+FFFD: that one link goes dead, nothing throws
+//   3. claudectl on a Windows path: claudectl://open/C:/a%20b/c.md, the same
+//      address the tui-dashboard statusline builds (statusline.js#localUrl)
+//   4. otherwise a file URL: file:///C:/a%20b/c.md, or file:///home/a.md
+export const resolveHref = (path: string, line: number | undefined, target: JumpTarget): string => {
+  const slashed = path.replace(/\\/g, '/') //                                  1
   const drive = /^[A-Za-z]:/.exec(slashed)?.[0] ?? ''
-  const encoded = slashed
+  const encoded = slashed //                                                   2
     .slice(drive.length)
     .split('/')
     .map(segment => {
@@ -56,6 +72,7 @@ export const sourceHref = (path: string): string => {
       }
     })
     .join('/')
+  if (target === 'claudectl' && drive) return `claudectl://open/${drive}${encoded}` // 3
 
-  return drive ? `claudectl://open/${drive}${encoded}` : `file://${encoded}`
+  return drive ? `file:///${drive}${encoded}` : `file://${encoded}` //          4
 }

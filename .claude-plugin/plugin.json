@@ -10,6 +10,13 @@
       "description": "estimate: local estimates, no API calls. exact: tool schemas and memory files counted exactly by the token-count API (one request each); per-call activity is always estimated.",
       "options": ["estimate", "exact"],
       "default": "exact"
+    },
+    "jumpTarget": {
+      "type": "string",
+      "title": "Jump target",
+      "description": "Where a source link opens a file. os: a file:/// link the operating system opens. claudectl: Explorer with the file selected, through the claude-tui-dashboard's claudectl:// handler (Windows, with that plugin's handler registered). vscode: not built yet, links as os does.",
+      "options": ["os", "claudectl", "vscode"],
+      "default": "os"
     }
   }
 }

@@ -98,12 +98,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'skill' })
     expect(await drawnText(ui)).not.toContain('namesmith')
 
-    // A memory file's name is a link that opens the file (claudectl on Windows),
-    // on the terminal only: remote surfaces open https: links alone.
+    // A memory file's name is a link that opens the file (a file URL: the
+    // default jumpTarget, os), on the terminal only: remote surfaces open
+    // https: links alone.
     await ui.press({ key: 'memory' })
     const links = await ui.findAll({ type: 'Link' })
     if (surface === 'terminal') {
-      expect(links.map(link => link.props.href)).toEqual(['claudectl://open/C:/Users/me/My%20Rules/CLAUDE.md'])
+      expect(links.map(link => link.props.href)).toEqual(['file:///C:/Users/me/My%20Rules/CLAUDE.md'])
       expect(links[0]?.props.label).toBe('…/My Rules/CLAUDE.md')
     } else {
       expect(links).toEqual([])
@@ -134,5 +135,18 @@ test('a snapshot stored before the breakdown slice reads as "Measuring…"', asy
   const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'desktop', component: 'Pane', requestId: PANE, props: PANE_PROPS })
 
   expect(await drawnText(ui)).toContain('Measuring…')
+  await ui.unmount()
+})
+
+test('the jumpTarget setting decides where a memory link goes (claudectl here)', { options: { jumpTarget: 'claudectl' } }, async ($, on) => {
+  on('command.register', () => ({ value: { command: 'xrm' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('clock.now', () => ({ value: 0 }))
+  on('session.usage', () => ({ value: { context: { window: 200_000, tokens: 53_000, percent: 27, breakdown: BREAKDOWN } } as never }))
+  await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
+  for (let turn = 0; turn < 50; turn += 1) await Promise.resolve()
+  const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: PANE, props: PANE_PROPS })
+  await ui.press({ key: 'memory' })
+  expect((await ui.findAll({ type: 'Link' })).map(link => link.props.href)).toEqual(['claudectl://open/C:/Users/me/My%20Rules/CLAUDE.md'])
   await ui.unmount()
 })

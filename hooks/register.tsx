@@ -4,7 +4,8 @@ import type { EngineInterface, Hook, Register, UiOpenResult } from 'claude-code'
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
-import { clockTime, columnBadges, COUNT_MODES, sourceHref, toCountMode } from './display'
+import { clockTime, columnBadges, COUNT_MODES, resolveHref, toCountMode, toJumpTarget } from './display'
+import type { JumpTarget } from './display'
 import type { CountMode } from './display'
 import type { Row as AttributionRow } from './attribution'
 import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
@@ -457,6 +458,9 @@ let queue: Promise<void> = Promise.resolve()
 // load. It governs the on-open and after-turn counts: exact -> a full
 // breakdown, estimate -> a summary one. Mid-turn counts are always summary.
 let countMode: CountMode = 'exact'
+// The jumpTarget setting (plugin.json userConfig), set by register() at each
+// load: where a source link sends a file (display.ts#resolveHref).
+let jumpTarget: JumpTarget = 'os'
 // Which breakdown a count mode asks the engine for.
 const detailOf = (mode: CountMode) => (mode === 'exact' ? 'full' : 'summary')
 const settledDetail = () => detailOf(countMode)
@@ -513,6 +517,7 @@ export const register: Register = (on, options) => {
   // The countMode setting (plugin.json userConfig). Changing it, in /config or
   // with /xray-mod-count, reloads this module, so reading it once here is enough.
   countMode = toCountMode(options.countMode)
+  jumpTarget = toJumpTarget(options.jumpTarget) // a change reloads the module too
 
 
   on('session.start', async ($, e, next) => {
@@ -897,7 +902,7 @@ export const register: Register = (on, options) => {
   //          state in the `expanded` atom, and that write redraws the pane
   //        - items show under an open group; one with a source file (memory)
   //          has its name drawn as a link that opens the file
-  //          (display.ts#sourceHref); the sum line closes the table
+  //          (display.ts#resolveHref, per jumpTarget); the sum line closes the table
   //   4. deferred rows: counted, but outside the window
   //   5. the shift log, newest first
   //   Turns tab:
@@ -946,7 +951,7 @@ export const register: Register = (on, options) => {
         return (
           <Box key={row.key}>
             <Text dimColor>{marker}</Text>
-            <Link href={sourceHref(row.source)} label={name} />
+            <Link href={resolveHref(row.source, undefined, jumpTarget)} label={name} />
             <Text dimColor>{label.slice(name.length)}{numbers}</Text>
           </Box>
         )
