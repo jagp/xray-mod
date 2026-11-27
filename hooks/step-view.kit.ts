@@ -8,6 +8,7 @@
 // engine's anchoring, "listed or not", can only be checked live.)
 
 import type { SessionMessage } from 'claude-code'
+import type { TestBody } from 'claude-code/testing'
 
 import { PANE } from './register'
 
@@ -27,14 +28,14 @@ export const settle = async () => {
 }
 
 // A compaction's one summary row (a compaction leaves at least one).
-export const SUMMARY = { role: 'user', text: 'summary', toolUses: [] } as const
+export const SUMMARY: SessionMessage = { role: 'user', text: 'summary', toolUses: [] }
 
 // The result the Read returns: 20 lines, more than the viewport's 12 rows.
 export const READ_TEXT = Array.from({ length: 20 }, (_, index) => `plan line ${index + 1}`).join('\n')
 
 // The kit's `test` callback arguments, as the harness tests receive them.
-type Engine = Parameters<Parameters<typeof import('claude-code/testing').test>[1]>[0]
-type On = Parameters<Parameters<typeof import('claude-code/testing').test>[1]>[1]
+type Engine = Parameters<TestBody>[0]
+type On = Parameters<TestBody>[1]
 
 // Stand the engine up for one session with xray-mod's pane open:
 //   1. clock, the /xrm command, the pane's placement and a usage breakdown
