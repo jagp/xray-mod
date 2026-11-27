@@ -223,10 +223,16 @@ const PANE_HEAD_ROWS = 4
 // as the pane draws (undefined: none open): the wheel routing's input.
 let stepBodyTop: number | undefined
 
-// Where a step ends: the next step's start anchor, or the turn's end for its
-// last step (undefined while the turn runs).
-const stepEnd = (turn: TurnEntry, position: number): string | undefined =>
-  turn.steps[position + 1]?.startUuid ?? turn.endUuid
+// Where a step ends:
+//   - the next step's start anchor
+//   - its turn's end, for the turn's last step
+//   - a turn that never ended (a killed session, a reload before
+//     turn.complete): the following turn's first step start, so the step
+//     doesn't run on through every later turn (it does take in that turn's
+//     prompt, stored before its first step)
+//   - undefined: the turn is still running
+const stepEnd = (turn: TurnEntry, position: number, following?: TurnEntry): string | undefined =>
+  turn.steps[position + 1]?.startUuid ?? turn.endUuid ?? following?.steps[0]?.startUuid
 
 // A step's rows as a document (step-content.ts explains the reads):
 //   1. no start anchor: the step ran before anchors were kept
@@ -234,7 +240,7 @@ const stepEnd = (turn: TurnEntry, position: number): string | undefined =>
 //   3. the end anchor listed among them: cut there
 //   4. not listed: every row since the end, and the difference is the step's
 //   5. a read denied, or failing: the rows are gone (compaction, rewind)
-const readStep = async ($: EngineInterface, turn: TurnEntry, position: number): Promise<ViewDocument> => {
+const readStep = async ($: EngineInterface, turn: TurnEntry, position: number, following?: TurnEntry): Promise<ViewDocument> => {
   const step = turn.steps[position]
   const title = `step ${step?.index ?? position} · what it added`
   if (!step?.startUuid) return noteDocument(title, 'Not recorded: this step ran before xray-mod kept its anchors.') // 1
@@ -242,7 +248,7 @@ const readStep = async ($: EngineInterface, turn: TurnEntry, position: number): 
   try {
     const sinceStart = await $.session.messages({ after: step.startUuid })
     if (!Array.isArray(sinceStart)) return gone //                                                                5
-    const end = stepEnd(turn, position)
+    const end = stepEnd(turn, position, following)
     if (end === undefined) return stepDocument(title, sinceStart) //                                              2
     const cut = cutAtEnd(sinceStart, end) //                                                                      3
     if (cut) return stepDocument(title, cut)
@@ -904,8 +910,9 @@ export const register: Register = (on, options) => {
     // The open step's viewport, its document read from the transcript
     // (readStep) only when its anchors or the width change (viewport-host.ts).
     const stepViewport = async (turn: TurnEntry, position: number) => {
-      const end = stepEnd(turn, position) ?? `open:${lastUuid ?? ''}` // a running step grows
-      const entry = await laidOut(STEP_KEY, `${turn.turnId}/${position}/${end}`, columns, STEP_HEIGHT, () => readStep($, turn, position))
+      const following = ledger[ledger.indexOf(turn) + 1] // the turn after it, if any (stepEnd)
+      const end = stepEnd(turn, position, following) ?? `open:${lastUuid ?? ''}` // a running step grows
+      const entry = await laidOut(STEP_KEY, `${turn.turnId}/${position}/${end}`, columns, STEP_HEIGHT, () => readStep($, turn, position, following))
       const state = (await read($, viewports))[STEP_KEY] ?? INITIAL
 
       return drawViewport($, elements, e.surface, STEP_KEY, sliceProps(entry, state))
