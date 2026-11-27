@@ -103,7 +103,9 @@ type Elements = ReturnType<EngineInterface['ui']['resolve']>
 const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, key: string, props: ViewportProps) => {
   const { Box, Text, Button } = elements
   if (drawsClient(surface) && 'Client' in elements) {
-    return <elements.Client key={key} module="./viewport.tsx" props={props} height={props.collapsed ? 1 : props.height + 1} />
+    // Title row + body; a document shorter than the body takes only its rows.
+    const bodyRows = Math.min(props.height, props.total)
+    return <elements.Client key={key} module="./viewport.tsx" props={props} height={props.collapsed ? 1 : bodyRows + 1} />
   }
   // The title row up to its first control: "▾ demo  1–12/540".
   const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed)

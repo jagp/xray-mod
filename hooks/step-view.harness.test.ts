@@ -121,8 +121,11 @@ for (const surface of ['terminal', 'desktop'] as const) {
     })
     expect(await viewport()).toContain(`4–15/${total}`)
 
-    // Step 1 instead: just the answer, as markdown.
+    // Step 1 instead: just the answer, as markdown; a two-row document
+    // ("response" and the answer) takes two body rows plus its title, not
+    // the viewport's full twelve.
     await ui.press({ key: 'turn/t1/1' })
+    expect((await ui.findAll({ type: 'Client' }))[0]?.props?.height).toBe(3)
     const second = await viewport()
     expect(second).toContain('step 1 · what it added')
     expect(second).toContain('The plan has **20** lines.') // a markdown line, unstyled inline
