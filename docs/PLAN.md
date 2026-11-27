@@ -167,11 +167,24 @@ with per-step usage; human review.
   its only job was a toast). A step's "added" counts injections the
   transcript doesn't list, so the viewport may show less; a note says so.
   The demo command stays, now a fixture for the three modes.
+  Evaluator round 1 (FIX-THEN-SHIP), fixed: a step cuts at its listed end
+  anchor (length subtraction only when unlisted); another loop's rows
+  (`agentId`) are never anchors; each step opens at its own top; the
+  wheel spans only a short document's drawn rows; a compaction drops the
+  cached step; a never-completed turn's last step ends at the next turn's
+  first step; Turns rows are built only on that tab; the title row fits
+  narrow widths (title cut, then range, controls kept); a `ui.fault` on a
+  viewport Client switches it to the plain fallback; `\r\n` splits lines;
+  the fallback's toggle is a word and pages only a long document.
   Known gaps: engine anchoring ("listed or not") is stubbed in the test
-  kit, so the step cut needs a live check; a cached step keeps its rows
-  after a compaction until the width changes; the autocompact/count row
-  is not width-fitted, so at very narrow widths the wheel's row count can
-  be off by one. Not live-checked.
+  kit, so the step cut needs a live check; a momentary deny is cached as
+  "gone" until the anchors, width or a compaction change it; the pane's
+  wheel offset is only what last passed through `ui.scroll` (a reload
+  resets it: the render input carries no offset to seed it from); the
+  autocompact/count row is not width-fitted (its Button's frame can't be
+  measured), so at very narrow widths the wheel's row count can be off by
+  one; the `ui.fault` path is untested (the test kit can't raise one).
+  Not live-checked.
 - [ ] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
   Escape closes.
 - [ ] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
