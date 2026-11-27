@@ -24,17 +24,30 @@ test('keys scroll by line, page and to the ends', () => {
   expect(press('x')).toBe(null)
 })
 
-test('toggle collapses; copy and expand leave state alone', () => {
+test('toggle collapses; copy leaves state alone', () => {
   expect(apply(INITIAL, { type: 'toggle' }, TOTAL, HEIGHT).collapsed).toBe(true)
   expect(apply(INITIAL, { type: 'copy' }, TOTAL, HEIGHT)).toEqual(INITIAL)
 })
 
 test('each title control is clickable exactly where its label is drawn', () => {
   const { text, hits } = titleBar('demo.txt', 0, 12, TOTAL, false)
-  for (const hit of hits) {
-    expect(['[−]', '[copy]', '[⤢]']).toContain(text.slice(hit.from, hit.to))
+  // The marker first (a toggle too), then the two controls; no pop-out until T7.
+  expect(hits.map(hit => text.slice(hit.from, hit.to))).toEqual(['▾', '[−]', '[copy]'])
+  expect(hits.filter(hit => hit.intent.type === 'toggle')).toHaveLength(2)
+  expect(text).toBe('▾ demo.txt  1–12/500  [−] [copy]')
+})
+
+test('a narrow title row cuts the title, then the range, and keeps both controls', () => {
+  const at = (columns: number) => titleBar('step 0 · what it added', 0, 12, TOTAL, false, columns)
+  expect(at(200).text).toBe('▾ step 0 · what it added  1–12/500  [−] [copy]') // room: as is
+  expect(at(40).text).toBe('▾ step 0 · what i…  1–12/500  [−] [copy]')
+  expect(at(24).text).toBe('▾ step 0 · …  [−] [copy]') // too narrow for the range too
+  expect(at(14).text).toBe('▾   [−] [copy]') // no room for any of the title
+  for (const columns of [60, 40, 30, 24, 18, 15, 14]) {
+    const { text, hits } = at(columns)
+    expect(text.length).toBeLessThanOrEqual(columns)
+    expect(hits.map(hit => text.slice(hit.from, hit.to))).toEqual(['▾', '[−]', '[copy]'])
   }
-  expect(text.startsWith('▾ demo.txt  1–12/500')).toBe(true)
 })
 
 test('a wheel tick counts as on the viewport only over its body rows', () => {

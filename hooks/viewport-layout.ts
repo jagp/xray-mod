@@ -1,0 +1,128 @@
+// viewport-layout.ts: what a viewport shows, laid out into the rows it draws
+// (T6). The hooks lay a document out once per width (viewport-host.ts keeps
+// the result), then hand the Client (viewport.tsx) only the slice in view.
+//
+// A document is a title and a list of sections; each section has an optional
+// heading and a body in one of three modes:
+//   - code:     one row per source line, cut at the width (never wrapped),
+//               numbered in the gutter
+//   - text:     each line word-wrapped to the width, no gutter numbers
+//   - markdown: wrapped like text, with light styling: "#" headings bold,
+//               "-"/"*" bullets as "•" with a hanging indent, "```" fences
+//               and quotes dim, fenced lines cut like code
+// Every row is exactly one drawn row (cut or wrapped to fit), so the hooks'
+// row math (viewport-model.ts#isOverViewport) holds.
+//
+// Pure: no engine calls, unit-tested in viewport-layout.test.ts.
+
+export type Mode = 'text' | 'code' | 'markdown'
+
+export type Section = { heading?: string; mode: Mode; body: string }
+
+export type ViewDocument = { title: string; sections: Section[] }
+
+// One drawn row: the gutter's text (a line number, or '' for none), the
+// row's text, and how to draw it.
+export type LineRow = { gutter: string; text: string; style?: 'heading' | 'dim' }
+
+export type Layout = { rows: LineRow[]; gutterWidth: number }
+
+// What a row costs past the gutter's digits: " │ " between gutter and text.
+export const GUTTER_GAP = 3
+// The width used before the surface has measured one (0 columns).
+const FALLBACK_WIDTH = 80
+const EMPTY = '(empty)'
+
+const cut = (line: string, width: number) => line.slice(0, width)
+
+// Word-wrap one line to `width`: greedy by words, a word longer than the
+// width broken across rows. Continuation rows start with `indent`; an empty
+// line stays one empty row.
+export const wrap = (line: string, width: number, indent = ''): string[] => {
+  if (line.length <= width) return [line]
+  const rows: string[] = []
+  let current = ''
+  for (const word of line.split(/(\s+)/)) {
+    const room = width - current.length
+    if (word.length <= room) {
+      current += word
+      continue
+    }
+    if (current.trim() !== '') rows.push(current.trimEnd())
+    current = rows.length > 0 ? indent : ''
+    let rest = word.trimStart()
+    while (current.length + rest.length > width) {
+      const take = Math.max(1, width - current.length)
+      rows.push(current + rest.slice(0, take))
+      rest = rest.slice(take)
+      current = indent
+    }
+    current += rest
+  }
+  if (current.trim() !== '' || rows.length === 0) rows.push(current.trimEnd())
+
+  return rows
+}
+
+// Markdown lines as rows (the markdown mode, above). `isFenced` carries over
+// line to line: inside a ``` fence every line is cut, dim, unstyled.
+const markdownRows = (lines: string[], width: number): LineRow[] => {
+  let isFenced = false
+  return lines.flatMap((line): LineRow[] => {
+    if (/^\s*```/.test(line)) {
+      isFenced = !isFenced
+      return [{ gutter: '', text: cut(line, width), style: 'dim' }]
+    }
+    if (isFenced) return [{ gutter: '', text: cut(line, width), style: 'dim' }]
+    const heading = /^#{1,6}\s+(.*)$/.exec(line)
+    if (heading) return wrap(heading[1] ?? '', width).map(text => ({ gutter: '', text, style: 'heading' }))
+    const bullet = /^(\s*)[-*]\s+(.*)$/.exec(line)
+    if (bullet) {
+      const lead = `${bullet[1] ?? ''}• `
+      return wrap(`${lead}${bullet[2] ?? ''}`, width, ' '.repeat(lead.length)).map(text => ({ gutter: '', text }))
+    }
+    if (/^\s*>/.test(line)) return wrap(line, width).map(text => ({ gutter: '', text, style: 'dim' }))
+
+    return wrap(line, width).map(text => ({ gutter: '', text }))
+  })
+}
+
+// Lay a document out at `width` columns:
+//   1. the gutter is as wide as the largest line number of any code
+//      section (0, and no gutter at all, when there is none)
+//   2. text gets what is left after the gutter and its " │ "
+//   3. each section: its heading (bold), then its body by mode; an empty
+//      body shows a dim "(empty)"
+// A line break, Unix or Windows.
+const LINE_END = /\r?\n/
+
+export const layout = (document: ViewDocument, width: number): Layout => {
+  const columns = width > 0 ? width : FALLBACK_WIDTH
+  const longest = Math.max(0, ...document.sections.filter(one => one.mode === 'code').map(one => one.body.split(LINE_END).length))
+  const gutterWidth = longest > 0 ? String(longest).length : 0 //                     1
+  const textWidth = Math.max(1, columns - (gutterWidth > 0 ? gutterWidth + GUTTER_GAP : 0)) // 2
+
+  const rows = document.sections.flatMap((section): LineRow[] => { //                3
+    const head: LineRow[] = section.heading ? [{ gutter: '', text: cut(section.heading, textWidth), style: 'heading' }] : []
+    if (section.body.trim() === '') return [...head, { gutter: '', text: EMPTY, style: 'dim' }]
+    const lines = section.body.replace(/\t/g, '  ').split(LINE_END) // a Windows "\r\n" too: no "\r" reaches a row
+    const body: LineRow[] =
+      section.mode === 'code' ? lines.map((line, index) => ({ gutter: String(index + 1), text: cut(line, textWidth) }))
+      : section.mode === 'markdown' ? markdownRows(lines, textWidth)
+      : lines.flatMap(line => wrap(line, textWidth).map(text => ({ gutter: '', text })))
+
+    return [...head, ...body]
+  })
+
+  return { rows, gutterWidth }
+}
+
+// The document as plain text, for the copy control: each heading, then its
+// body as written (not as laid out).
+export const documentText = (document: ViewDocument): string =>
+  document.sections.map(section => [section.heading, section.body].filter(part => part !== undefined).join('\n')).join('\n\n')
+
+// One row as the Client draws it: the gutter right-aligned and " │ " when
+// the layout has a gutter, then the text.
+export const rowText = (row: LineRow, gutterWidth: number): string =>
+  gutterWidth > 0 ? `${row.gutter.padStart(gutterWidth)} │ ${row.text}` : row.text

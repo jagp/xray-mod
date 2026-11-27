@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T5c done; Checkpoint B (human review) pending; T6 next.
+Status: T0–T6 done; Checkpoint B (human review) pending; T7 next.
 
 ## Overview
 
@@ -148,9 +148,43 @@ evidence, at the owner's call to move forward:
 with per-step usage; human review.
 
 ### Phase 3: Viewport, finished
-- [ ] **T6 · Viewport** (M). text / code / markdown modes, gutter,
+- [x] **T6 · Viewport** (M). text / code / markdown modes, gutter,
   collapse/expand, port paging, mobile fallback. Also picks up T5b's
   deferred part: a step row opens a viewport on what that step added.
+  Done: `hooks/viewport-layout.ts` (pure) lays a document of sections out
+  into one-row rows: code cut and numbered, text and markdown wrapped,
+  markdown with bold headings, `•` bullets, dim fences and quotes.
+  `hooks/viewport-host.ts` caches each open viewport's layout per width;
+  a scroll or toggle intent is answered with the next slice (`{ props }`)
+  and stored. The `▾`/`▸` marker toggles. Mobile and vscode (no `Client`)
+  draw the slice as rows with page, collapse and copy buttons (the old
+  fallback never drew: `'Client' in elements` holds on mobile too). In
+  Turns, a step line opens one viewport (state key `stepView`) on that
+  step's rows, read with `$.session.messages({ after })` between anchors
+  the ledger now keeps (`startUuid` per step, `endUuid` per turn, from the
+  stored row's uuid); the wheel over it scrolls it.
+  Deviations: `[⤢]` is dropped until T7 (Checkpoint A said fix it in T6;
+  its only job was a toast). A step's "added" counts injections the
+  transcript doesn't list, so the viewport may show less; a note says so.
+  The demo command stays, now a fixture for the three modes.
+  Evaluator round 1 (FIX-THEN-SHIP), fixed: a step cuts at its listed end
+  anchor (length subtraction only when unlisted); another loop's rows
+  (`agentId`) are never anchors; each step opens at its own top; the
+  wheel spans only a short document's drawn rows; a compaction drops the
+  cached step; a never-completed turn's last step ends at the next turn's
+  first step; Turns rows are built only on that tab; the title row fits
+  narrow widths (title cut, then range, controls kept); a `ui.fault` on a
+  viewport Client switches it to the plain fallback; `\r\n` splits lines;
+  the fallback's toggle is a word and pages only a long document.
+  Round 2 (FIX-THEN-SHIP), fixed: the wheel's pane offset is seeded from
+  each draw's `scroll.offset` (it was lost on a reload and stale after an
+  engine clamp); reopening a step reads it again, so a momentary deny
+  shows "gone" only until then; the fallback title fits the whole row.
+  Known gaps: engine anchoring ("listed or not") is stubbed in the test
+  kit, so the step cut needs a live check; the autocompact/count row is
+  not width-fitted (its Button's frame can't be measured), so at very
+  narrow widths the wheel's row count can be off by one; the `ui.fault`
+  path is untested (the test kit can't raise one). Not live-checked.
 - [ ] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
   Escape closes.
 - [ ] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
@@ -183,6 +217,14 @@ with per-step usage; human review.
 - [ ] **T16 · Footer pill `⋐∿⋑`** (S). Replace the `◧` opener with the lens
   barrel `⋐∿⋑ 71%`; the wave inverts (`∿` ↔ `∽`) while a measurement runs and
   holds still when settled. Check the glyphs render in a real terminal.
+- [ ] **T17 · Reveal on hover** (S–M). Anything the pane cuts to fit (a
+  turn's prompt in the Turns tab, table names, the scrub label, ledger
+  lines) shows its full text in a floating box under the pointer while it
+  is hovered. Engine-native: the row is a `Box` hover scope holding a
+  `position: "absolute"` Box drawn `display: "none"` with
+  `hover: { display: "flex" }`, so no hook runs (BoxHoverProps). Added
+  2026-11-27 at the owner's request. Check terminal and desktop; mobile has
+  no pointer, so it keeps the cut text.
 
 ## Risks and mitigations
 

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, UiOpenResult } from 'claude-code'
+import type { EngineInterface, Hook, Register, UiOpenResult } from 'claude-code'
 
-import type { Row, Shift, Snapshot } from '../types'
+import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
 import { clockTime, columnBadges, COUNT_MODES, sourceHref, toCountMode } from './display'
@@ -10,7 +10,11 @@ import type { Row as AttributionRow } from './attribution'
 import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
-import { apply, INITIAL, isOverViewport } from './viewport-model'
+import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
+import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
+import { rowText } from './viewport-layout'
+import type { ViewDocument } from './viewport-layout'
+import { INITIAL, isOverViewport, titleBar } from './viewport-model'
 import { captureWindow, recordWindow, scrubbed, scrubLabel, sealWindows, stepScrub, windowTable } from './window-history'
 import type { Intent, ViewportProps } from './viewport-model'
 
@@ -36,6 +40,8 @@ const tab = atom({ plugin: 'xray-mod', key: 'tab' } as const, 'window')
 // one the Window tab shows: null for the live window (T5c).
 const windows = atom({ plugin: 'xray-mod', key: 'windows' } as const, [], { shape: 'windows-1' })
 const scrub = atom({ plugin: 'xray-mod', key: 'scrub' } as const, null)
+// The step whose rows the Turns tab shows in a viewport, or null (T6).
+const stepView = atom({ plugin: 'xray-mod', key: 'stepView' } as const, null)
 
 // The tally's total size in chars: what the ledger diffs to find what a step added.
 const totalChars = (tally: Readonly<Record<string, { chars: number }>>): number =>
@@ -52,7 +58,122 @@ const quietly = async (work: () => Promise<unknown>): Promise<void> => {
   }
 }
 
-// --- T1 viewport spike: a demo pane holding one viewport over 500 lines -----
+// --- Viewports (T1 spike, finished in T6) -----------------------------------
+// Every viewport is drawn through viewport-host.ts, which keeps its document
+// laid out (viewport-layout.ts); its scroll offset and collapsed flag live
+// in the `viewports` atom, keyed by its Client key.
+
+// Fold one Intent into a viewport's stored state, against its laid-out
+// document, and return the Client's next props (undefined: not a viewport
+// drawn since this module loaded). The atom write also redraws the pane.
+const applyToViewport = async ($: EngineInterface, key: string, intent: Intent): Promise<ViewportProps | undefined> => {
+  const entry = cachedViewport(key)
+  if (!entry) return undefined
+  let state = INITIAL
+  await update($, viewports, all => {
+    state = nextState(entry, all[key] ?? INITIAL, intent)
+    return { ...all, [key]: state }
+  })
+
+  return sliceProps(entry, state)
+}
+
+// Copy a viewport's whole document, not just the slice in view.
+// A surface a pane draws on, as $.ui.copy names it.
+type Surface = Parameters<EngineInterface['ui']['copy']>[0]['surface']
+
+const copyViewport = async ($: EngineInterface, key: string, surface: Surface) => {
+  const entry = cachedViewport(key)
+  if (!entry) return
+  const copied = await $.ui.copy({ text: entry.text, surface })
+  $.ui.toast(copied.isCopied ? `Copied ${entry.lineCount} lines` : `Copy failed: ${copied.reason}`)
+}
+
+// The surfaces that draw a Client; mobile and vscode have none (the
+// plugin-authoring reference), and get a plain fallback instead.
+const drawsClient = (surface: Surface) => surface === 'terminal' || surface === 'desktop'
+
+// Viewport Clients that failed, as "surface/key" (the ui.fault hook in
+// register()): drawn as the plain fallback from then on, until a reload.
+const faulted = new Set<string>()
+
+type Elements = ReturnType<EngineInterface['ui']['resolve']>
+// A ui.scroll hook's input (wheelScrollsViewport, below).
+type WheelInput = Parameters<Hook<'ui.scroll'>>[1]
+
+// One pane's wheel around the viewport `key` drawn in it; both panes'
+// ui.scroll hooks ask this, then pass the tick on (next) unless it is
+// taken. (The engine wants each hook a literal with $ and next used in
+// place, so the shared part is this question, not a hook.)
+//   1. a person's tick whose pointer is over the viewport's body: scroll the
+//      viewport and answer true (the hook then leaves the pane where it is)
+//   2. any other: remember where the pane goes, and answer false
+//   - `bodyTop`: the pane tree row the body starts at, undefined when the
+//     viewport isn't drawn (another tab, no step open)
+//   - the body spans only the rows drawn: fewer than its height for a
+//     short document (viewport-host.ts#bodyRows), none when collapsed
+const wheelScrollsViewport = async (
+  $: EngineInterface,
+  e: WheelInput,
+  key: string,
+  bodyTop: () => Promise<number | undefined>,
+): Promise<boolean> => {
+  const row = e.origin.kind === 'person' ? e.pointer?.row : undefined
+  const top = row === undefined ? undefined : await bodyTop()
+  const isCollapsed = ((await read($, viewports))[key] ?? INITIAL).collapsed
+  if (row !== undefined && top !== undefined && !isCollapsed && isOverViewport(paneOffsets[e.requestId] ?? 0, row, top, bodyRows(key))) {
+    await applyToViewport($, key, { type: 'scroll', by: e.by }) //  1
+
+    return true
+  }
+  paneOffsets[e.requestId] = e.offset //                             2
+
+  return false
+}
+
+// Draw one viewport from its props (viewport-host.ts#sliceProps):
+//   - terminal / desktop: the Client (viewport.tsx), title row + body rows
+//   - anywhere else, or after that Client failed there (faulted): the same title and slice as plain rows, then buttons
+//     for what the Client's keys and title controls do there: a page up or
+//     down, collapse, copy (each runs applyToViewport / copyViewport)
+// `columns`: the pane's width, which the title row is fitted to (0, not
+// laid out yet: no cut).
+const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, key: string, props: ViewportProps, columns: number) => {
+  const { Box, Text, Button } = elements
+  if (drawsClient(surface) && 'Client' in elements && !faulted.has(`${surface}/${key}`)) {
+    // Title row + body; a document shorter than the body takes only its rows.
+    const bodyRows = Math.min(props.height, props.total)
+    return <elements.Client key={key} module="./viewport.tsx" props={props} height={props.collapsed ? 1 : bodyRows + 1} />
+  }
+  // The title row up to its first control: "▾ demo  1–12/540".
+  // Its controls are Buttons on a row of their own, so the title row needs
+  // no room for them: built whole, then fitted to the pane.
+  const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed)
+  const title = fitLine(bar.text.slice(0, bar.hits[1]?.from ?? bar.text.length).trimEnd(), columns > 0 ? columns : Infinity)
+  const scroll = (by: number) => applyToViewport($, key, { type: 'scroll', by })
+  // Page buttons only when there is somewhere to page to: open, and longer
+  // than the viewport. The toggle is a word (a Button draws its own frame).
+  const canPage = !props.collapsed && props.total > props.height
+
+  return (
+    <Box key={key} flexDirection="column">
+      <Text bold>{title}</Text>
+      {!props.collapsed && props.rows.map((row, index) => (
+        <Text key={`${key}/row-${index}`} bold={row.style === 'heading'} dimColor={row.style === 'dim'}>
+          {rowText(row, props.gutterWidth)}
+        </Text>
+      ))}
+      <Box>
+        {canPage && <Button key={`${key}/up`} label="▲ page" onPress={() => scroll(-props.height)} />}
+        {canPage && <Button key={`${key}/down`} label="▼ page" onPress={() => scroll(props.height)} />}
+        <Button key={`${key}/toggle`} label={props.collapsed ? 'expand' : 'collapse'} onPress={() => applyToViewport($, key, { type: 'toggle' })} />
+        <Button key={`${key}/copy`} label="copy" onPress={() => copyViewport($, key, surface)} />
+      </Box>
+    </Box>
+  )
+}
+
+// --- The demo pane: one viewport over a document in all three modes -------
 // The demo pane's tree, top to bottom (row numbers matter for the wheel math):
 //   row 0      hint text
 //   row 1      blank
@@ -65,25 +186,92 @@ export const DEMO_PANE = 'xray-mod-viewport-demo'
 const DEMO_KEY = 'demo'
 const DEMO_BODY_TOP = 3
 const DEMO_HEIGHT = 12
-const DEMO_LINES = Array.from(
-  { length: 500 },
-  (_, index) => `demo line ${index + 1}: ${'·'.repeat(index % 40)}|`,
-)
-// The pane's own scroll offset as last passed through ui.scroll; the wheel
-// pointer's row is relative to what the pane shows, so we need it to find the
-// row in the pane's full tree (viewport-model.ts#isOverViewport).
-let demoPaneOffset = 0
+// A markdown section, a text one, and 500 lines of code: the three modes.
+export const DEMO_DOCUMENT: ViewDocument = {
+  title: 'demo',
+  sections: [
+    {
+      heading: 'About',
+      mode: 'markdown',
+      body: [
+        '# Viewport demo',
+        '- the wheel over it scrolls it; anywhere else scrolls the pane',
+        '- click it, then up / down / page up / page down / home / end',
+        '- the ▾ marker or [−] collapses it; [copy] copies the whole document',
+        '```',
+        'a fenced block: dim, and cut like code',
+        '```',
+      ].join('\n'),
+    },
+    {
+      heading: 'Notes',
+      mode: 'text',
+      body: 'Text mode wraps each line to the width of the pane, so a long paragraph like this one takes as many rows as it needs and never runs off the edge.',
+    },
+    {
+      heading: 'demo.txt',
+      mode: 'code',
+      body: Array.from({ length: 500 }, (_, index) => `demo line ${index + 1}: ${'·'.repeat(index % 40)}|`).join('\n'),
+    },
+  ],
+}
+// Each pane's own scroll offset (by requestId): the window's first row as
+// the pane last drew (its render props' scroll.offset) or as ui.scroll last
+// moved it. The wheel pointer's row is relative to what the pane shows, so
+// we need it to find the row in the pane's full tree
+// (viewport-model.ts#isOverViewport, wheelScrollsViewport).
+const paneOffsets: Record<string, number> = {}
 
-// Fold one Intent into the demo viewport's stored state; the atom write
-// redraws the pane, which hands the Client its new slice.
-const applyToDemo = (
-  $: EngineInterface,
-  intent: Intent,
-) =>
-  update($, viewports, all => ({
-    ...all,
-    [DEMO_KEY]: apply(all[DEMO_KEY] ?? INITIAL, intent, DEMO_LINES.length, DEMO_HEIGHT),
-  }))
+// --- The Turns tab's step viewport (T6) ------------------------------------
+// One viewport, under the step line it opens from, over that step's rows.
+const STEP_KEY = 'step'
+const STEP_HEIGHT = 12
+// Why a step's "added" can exceed what its viewport shows.
+const STEP_NOTE = '"added" also counts engine injections the transcript does not list.'
+// The main pane's rows above either tab's own: the header, the autocompact
+// and count row, the tabs, a blank (the 'Pane' ui.render hook, below).
+const PANE_HEAD_ROWS = 4
+// The main pane's tree row where the open step viewport's body starts, set
+// as the pane draws (undefined: none open): the wheel routing's input.
+let stepBodyTop: number | undefined
+
+// Where a step ends:
+//   - the next step's start anchor
+//   - its turn's end, for the turn's last step
+//   - a turn that never ended (a killed session, a reload before
+//     turn.complete): the following turn's first step start, so the step
+//     doesn't run on through every later turn (it does take in that turn's
+//     prompt, stored before its first step)
+//   - undefined: the turn is still running
+const stepEnd = (turn: TurnEntry, position: number, following?: TurnEntry): string | undefined =>
+  turn.steps[position + 1]?.startUuid ?? turn.endUuid ?? following?.steps[0]?.startUuid
+
+// A step's rows as a document (step-content.ts explains the reads):
+//   1. no start anchor: the step ran before anchors were kept
+//   2. every row since its start; no end yet (still running): all of them
+//   3. the end anchor listed among them: cut there
+//   4. not listed: every row since the end, and the difference is the step's
+//   5. a read denied, or failing: the rows are gone (compaction, rewind)
+const readStep = async ($: EngineInterface, turn: TurnEntry, position: number, following?: TurnEntry): Promise<ViewDocument> => {
+  const step = turn.steps[position]
+  const title = `step ${step?.index ?? position} · what it added`
+  if (!step?.startUuid) return noteDocument(title, 'Not recorded: this step ran before xray-mod kept its anchors.') // 1
+  const gone = noteDocument(title, 'No longer in the transcript: compacted or rewound since.')
+  try {
+    const sinceStart = await $.session.messages({ after: step.startUuid })
+    if (!Array.isArray(sinceStart)) return gone //                                                                5
+    const end = stepEnd(turn, position, following)
+    if (end === undefined) return stepDocument(title, sinceStart) //                                              2
+    const cut = cutAtEnd(sinceStart, end) //                                                                      3
+    if (cut) return stepDocument(title, cut)
+    const sinceEnd = await $.session.messages({ after: end }) //                                                  4
+    if (!Array.isArray(sinceEnd)) return gone //                                                                  5
+
+    return stepDocument(title, stepRows(sinceStart, sinceEnd))
+  } catch {
+    return gone
+  }
+}
 
 export const fmt = (n: number): string =>
   Math.abs(n) >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
@@ -104,8 +292,10 @@ const attribution = atom(
 //   2. add each contribution's chars to its source:item total
 //   3. count a call once, on its first contribution (the tool_use itself)
 //   4. remember whether any of an item's chars were linked by arrival order
-const recordRow = ($: EngineInterface, row: AttributionRow) =>
-  update($, attribution, ({ ledger, tally }) => {
+//   5. remember the stored row's uuid: the turn ledger's anchor (ledger.ts);
+//      a row stored without one leaves the last anchor standing
+const recordRow = ($: EngineInterface, row: AttributionRow, uuid: string | undefined) =>
+  update($, attribution, ({ ledger, tally, lastUuid }) => {
     const out = classify(row, ledger) //                                      1
     const next = { ...tally }
     for (const part of out.contributions) {
@@ -119,7 +309,7 @@ const recordRow = ($: EngineInterface, row: AttributionRow) =>
       }
     }
 
-    return { ledger: out.ledger, tally: next }
+    return { ledger: out.ledger, tally: next, lastUuid: uuid ?? lastUuid } // 5
   })
 
 export const diffRows = (
@@ -278,6 +468,7 @@ export const register: Register = (on, options) => {
   // with /xray-mod-count, reloads this module, so reading it once here is enough.
   countMode = toCountMode(options.countMode)
 
+
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'xray-mod',
@@ -334,38 +525,22 @@ export const register: Register = (on, options) => {
     }
   })
 
-  // Draw the demo pane: hint, the viewport (a Client), then filler.
-  //   1. read this viewport's state (offset, collapsed)
-  //   2. hand the Client only the visible slice of DEMO_LINES
-  //   3. size the Client: title row + body, or the title row alone when collapsed
+  // Draw the demo pane: hint, the viewport, then filler.
+  //   1. its document, laid out to the pane's width (cached: viewport-host.ts)
+  //   2. its state (offset, collapsed) -> the slice in view
+  //   3. the viewport itself (drawViewport: a Client, or plain rows)
   on('ui.render', { component: 'Pane', requestId: DEMO_PANE }, async ($, e) => {
+    paneOffsets[e.requestId] = e.props.scroll.offset // where this draw's window starts (wheelScrollsViewport)
     const elements = $.ui.resolve(e)
     const { Box, Text } = elements
-    const state = (await read($, viewports))[DEMO_KEY] ?? INITIAL
-    const props: ViewportProps = {
-      title: 'demo.txt',
-      lines: DEMO_LINES.slice(state.offset, state.offset + DEMO_HEIGHT),
-      startLine: state.offset,
-      total: DEMO_LINES.length,
-      height: DEMO_HEIGHT,
-      collapsed: state.collapsed,
-    }
+    const entry = await laidOut(DEMO_KEY, 'demo', e.props.bodyColumns, DEMO_HEIGHT, () => DEMO_DOCUMENT) // 1
+    const state = (await read($, viewports))[DEMO_KEY] ?? INITIAL //                                      2
 
     return (
       <Box flexDirection="column">
         <Text dimColor>Wheel over the viewport scrolls it; elsewhere scrolls the pane.</Text>
         <Text> </Text>
-        {'Client' in elements ? (
-          <elements.Client
-            key={DEMO_KEY}
-            module="./viewport.tsx"
-            props={props}
-            height={state.collapsed ? 1 : DEMO_HEIGHT + 1}
-          />
-        ) : (
-          // Mobile draws no Client: show the same slice as plain text.
-          props.lines.map((line, index) => <Text key={`line-${index}`}>{line}</Text>)
-        )}
+        {drawViewport($, elements, e.surface, DEMO_KEY, sliceProps(entry, state), e.props.bodyColumns)}
         {Array.from({ length: 30 }, (_, index) => (
           <Text key={`filler-${index}`} dimColor>
             pane filler {index + 1}
@@ -375,53 +550,51 @@ export const register: Register = (on, options) => {
     )
   })
 
-  // The viewport posted an Intent (viewport.tsx). Act on it:
-  //   - copy:   the FULL text (not just the slice) goes to the clipboard
-  //   - expand: pop-out lands in T7; say so instead of doing nothing
-  //   - scroll / toggle: fold into the atom, which redraws the pane
+  // A viewport's Client posted an Intent (viewport.tsx). Any pane's viewport
+  // lands here, found by its Client key in the viewport-host.ts cache:
+  //   - copy: the whole document (not just the slice) goes to the clipboard
+  //   - scroll / toggle: fold into the atom, and answer with the next slice
+  //     at once ({ props }), so the Client moves without waiting for the
+  //     pane's redraw (which the atom write also brings)
   on('ui.message', async ($, e, next) => {
-    if (e.requestId !== DEMO_PANE || e.element !== DEMO_KEY) return next(e)
+    if (!cachedViewport(e.element)) return next(e)
     const intent = e.data as Intent
-
     if (intent.type === 'copy') {
-      const copied = await $.ui.copy({ text: DEMO_LINES.join('\n'), surface: e.surface })
-      $.ui.toast(copied.isCopied ? `Copied ${DEMO_LINES.length} lines` : `Copy failed: ${copied.reason}`)
-    } else if (intent.type === 'expand') {
-      $.ui.toast('Pop-out arrives in T7')
-    } else {
-      await applyToDemo($, intent)
-    }
-
-    return {}
-  })
-
-  // The wheel reaches the pane, never the Client. A person's tick whose
-  // pointer is over the viewport body scrolls the viewport and the pane stays
-  // put (returning without next() leaves the pane where it is); any other
-  // scroll moves the pane as usual, and we remember where it went.
-  on('ui.scroll', { component: 'Pane', requestId: DEMO_PANE }, async ($, e, next) => {
-    const state = (await read($, viewports))[DEMO_KEY] ?? INITIAL
-    const isOnViewport =
-      e.origin.kind === 'person' &&
-      e.pointer !== undefined &&
-      !state.collapsed &&
-      isOverViewport(demoPaneOffset, e.pointer.row, DEMO_BODY_TOP, DEMO_HEIGHT)
-
-    if (isOnViewport) {
-      await applyToDemo($, { type: 'scroll', by: e.by })
+      await copyViewport($, e.element, e.surface)
 
       return {}
     }
-    demoPaneOffset = e.offset
+    const props = await applyToViewport($, e.element, intent)
+
+    return props ? { props } : {}
+  })
+
+  // A viewport Client that fails (loading, drawing, running) is drawn as
+  // the plain fallback on that surface from its next draw (drawViewport):
+  // the risk table's answer to a Client the desktop can't run.
+  on('ui.fault', async ($, e, next) => {
+    if (e.module.endsWith('viewport.tsx')) {
+      faulted.add(`${e.surface}/${e.element}`)
+      $.ui.log(`xray-mod: viewport ${e.element} failed on ${e.surface} (${e.phase}), drawing plain rows`)
+    }
 
     return next(e)
   })
 
+  // The wheel reaches the pane, never the Client (wheelScrollsViewport).
+  on('ui.scroll', { component: 'Pane', requestId: DEMO_PANE }, async ($, e, next) =>
+    (await wheelScrollsViewport($, e, DEMO_KEY, async () => DEMO_BODY_TOP)) ? {} : next(e),
+  )
+
   // Every row on its way into the transcript: let it be stored, then classify
   // it. Observe only; a failure here must never cost the session a row.
+  // The uuid is the stored row's, as the engine answered it: the one
+  // $.session.messages({ after }) anchors on. Another loop's row (a
+  // subagent's, a fork's: agentId set) is no anchor: the main transcript,
+  // which a step's viewport reads, doesn't list it.
   on('session.append', async ($, e, next) => {
     const stored = await next(e)
-    await recordRow($, toRow(e))
+    await recordRow($, toRow(e), e.agentId ? undefined : stored.uuid)
 
     return stored
   }).catch(($, e, next) => next(e))
@@ -490,9 +663,9 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     if (!e.agentId) {
       await quietly(async () => {
-        const tallyChars = totalChars((await read($, attribution)).tally)
+        const { tally, lastUuid } = await read($, attribution)
         await update($, turns, list =>
-          completeTurn(list, e.turnId, { durationMs: e.durationMs, reason: e.reason, tallyChars }),
+          completeTurn(list, e.turnId, { durationMs: e.durationMs, reason: e.reason, tallyChars: totalChars(tally), uuid: lastUuid }),
         )
       })
     }
@@ -530,8 +703,8 @@ export const register: Register = (on, options) => {
     }
     await quietly(async () => { //                                                          2
       const startedAt = await $.clock.now()
-      const tallyChars = totalChars((await read($, attribution)).tally)
-      await update($, turns, list => startStep(list, e.turnId, { index: e.index, at: startedAt, tallyChars }))
+      const { tally, lastUuid } = await read($, attribution)
+      await update($, turns, list => startStep(list, e.turnId, { index: e.index, at: startedAt, tallyChars: totalChars(tally), uuid: lastUuid }))
     })
 
     const result = yield* next(e) //                                                          3
@@ -574,6 +747,7 @@ export const register: Register = (on, options) => {
   on('session.compact', async ($, e, next) => {
     const done = await next(e)
     if (!e.agentId) {
+      forgetViewport(STEP_KEY) // an open step's rows were read before: read it afresh
       enqueue($, 'summary', `compaction (${e.trigger})`, { isForced: true })
       later(async () => {
         const completed = (await read($, turns)).filter(turn => turn.durationMs !== undefined).map(turn => turn.turnId)
@@ -583,6 +757,11 @@ export const register: Register = (on, options) => {
 
     return done
   }).catch(($, e, next) => next(e))
+
+  // The main pane's wheel: the open step viewport, on the Turns tab only.
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) =>
+    (await wheelScrollsViewport($, e, STEP_KEY, async () => ((await read($, tab)) === 'turns' ? stepBodyTop : undefined))) ? {} : next(e),
+  )
 
   // The opener: a live percentage pill beside the footer's mode labels.
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
@@ -626,7 +805,9 @@ export const register: Register = (on, options) => {
   //      prints); open state in `expanded`, keyed "turn/<turnId>"; an open
   //      turn with a stored window has a button that shows it in Window
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Link } = $.ui.resolve(e)
+    paneOffsets[e.requestId] = e.props.scroll.offset // where this draw's window starts (wheelScrollsViewport)
+    const elements = $.ui.resolve(e)
+    const { Box, Text, Button, Link } = elements
     const snap = await read($, snapshot)
     const shifts = await read($, log)
 
@@ -741,35 +922,68 @@ export const register: Register = (on, options) => {
       await scrubTo(turnId)
       await update($, tab, () => 'window')
     }
-    const turnsView = (
-      <Box flexDirection="column">
-        {ledger.length === 0 && <Text dimColor>No turns yet: the ledger starts with the next turn.</Text>}
-        {[...ledger].reverse().flatMap(turn => {
-          const key = `turn/${turn.turnId}`
-          const isOpen = open[key] === true
-          const title = <Button key={key} plain label={turnTitle(turn, isOpen ? '▾' : '▸', columns)} onPress={() => toggle(key)} />
-          if (!isOpen) return [title]
+    // A step line opens (or closes) that step's rows in a viewport beneath
+    // it (T6); one step at a time, kept in the `stepView` atom. Every step
+    // shares the one viewport key, so a pick also puts its scroll and
+    // collapse back to the start: each step opens at its own top. It drops
+    // the cached document too, so a reopened step reads again (a read
+    // denied for a moment shows "gone" only until then).
+    const openStep = await read($, stepView)
+    const isStepOpen = (turnId: string, position: number) => openStep?.turnId === turnId && openStep.position === position
+    const pickStep = async (turnId: string, position: number) => {
+      forgetViewport(STEP_KEY)
+      await update($, viewports, all => ({ ...all, [STEP_KEY]: INITIAL }))
+      await update($, stepView, () => (isStepOpen(turnId, position) ? null : { turnId, position }))
+    }
+    const { lastUuid } = await read($, attribution)
+    // The open step's viewport, its document read from the transcript
+    // (readStep) only when its anchors or the width change (viewport-host.ts).
+    const stepViewport = async (turn: TurnEntry, position: number) => {
+      const following = ledger[ledger.indexOf(turn) + 1] // the turn after it, if any (stepEnd)
+      const end = stepEnd(turn, position, following) ?? `open:${lastUuid ?? ''}` // a running step grows
+      const entry = await laidOut(STEP_KEY, `${turn.turnId}/${position}/${end}`, columns, STEP_HEIGHT, () => readStep($, turn, position, following))
+      const state = (await read($, viewports))[STEP_KEY] ?? INITIAL
 
-          return [
-            title,
-            <Text key={`${key}/head`} bold dimColor>{fitLine(STEP_HEAD, columns)}</Text>,
-            ...turn.steps.map((_, position) => (
-              <Text key={`${key}/${position}`}>{stepLine(turn, position, fmt, columns)}</Text>
-            )),
-            <Text key={`${key}/total`} dimColor>{totalLine(turn, fmt)}</Text>,
-            ...(hasWindow(turn.turnId)
-              ? [<Button key={`${key}/window`} label="window at this turn" onPress={() => showWindow(turn.turnId)} />]
-              : []),
-          ]
-        })}
-      </Box>
-    )
+      return drawViewport($, elements, e.surface, STEP_KEY, sliceProps(entry, state), columns)
+    }
 
+    // The Turns tab's rows, top to bottom, each one drawn row (lines are
+    // cut to width), so the open step viewport's place in the pane is its
+    // index here plus the PANE_HEAD_ROWS above the tab: the wheel needs it.
+    // Built only while the Turns tab shows: an open step reads the transcript
+    // whenever its anchors move (a running step, on every stored row).
+    const turnRows: JSX.Element[] = []
+    const isTurnsView = view === 'turns'
+    stepBodyTop = undefined
+    if (isTurnsView && ledger.length === 0) turnRows.push(<Text key="no-turns" dimColor>No turns yet: the ledger starts with the next turn.</Text>)
+    for (const turn of isTurnsView ? [...ledger].reverse() : []) {
+      const key = `turn/${turn.turnId}`
+      const isOpen = open[key] === true
+      turnRows.push(<Button key={key} plain label={turnTitle(turn, isOpen ? '▾' : '▸', columns)} onPress={() => toggle(key)} />)
+      if (!isOpen) continue
+      turnRows.push(<Text key={`${key}/head`} bold dimColor>{fitLine(STEP_HEAD, columns)}</Text>)
+      for (const [position] of turn.steps.entries()) {
+        const isPicked = isStepOpen(turn.turnId, position)
+        turnRows.push(
+          <Button key={`${key}/${position}`} plain label={stepLine(turn, position, fmt, columns, isPicked ? '▾ ' : '▸ ')} onPress={() => pickStep(turn.turnId, position)} />,
+        )
+        if (!isPicked) continue
+        stepBodyTop = PANE_HEAD_ROWS + turnRows.length + 1 // under the viewport's title row
+        turnRows.push(await stepViewport(turn, position))
+        turnRows.push(<Text key={`${key}/${position}/note`} dimColor>{fitLine(STEP_NOTE, columns)}</Text>)
+      }
+      turnRows.push(<Text key={`${key}/total`} dimColor>{fitLine(totalLine(turn, fmt), columns)}</Text>)
+      if (hasWindow(turn.turnId)) {
+        turnRows.push(<Button key={`${key}/window`} label="window at this turn" onPress={() => showWindow(turn.turnId)} />)
+      }
+    }
+    const turnsView = <Box flexDirection="column">{turnRows}</Box>
+
+    // The pane's head: PANE_HEAD_ROWS rows (header, autocompact + count,
+    // tabs, a blank), the header cut to width so it stays one row.
     return (
       <Box flexDirection="column">
-        <Text bold>
-          {fmt(shown.total)} / {fmt(shown.max)} ({shown.percent}%) · {shown.model}
-        </Text>
+        <Text bold>{fitLine(`${fmt(shown.total)} / ${fmt(shown.max)} (${shown.percent}%) · ${shown.model}`, columns)}</Text>
         <Box>
           <Text dimColor>
             {snap.autoCompactAt ? `autocompact at ${fmt(snap.autoCompactAt)}` : 'autocompact off'} ·{' '}

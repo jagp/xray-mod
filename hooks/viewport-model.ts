@@ -4,10 +4,14 @@
 // Who owns what:
 //   - The HOOKS own each viewport's ViewportState (scroll offset, collapsed),
 //     kept in the `viewports` atom (types/index.d.ts).
-//   - The CLIENT only draws the slice of lines it is handed, and posts Intents
-//     (scroll / copy / toggle / expand) back to the hooks.
+//   - The CLIENT only draws the slice of rows it is handed (laid out by
+//     viewport-layout.ts), and posts Intents (scroll / copy / toggle) back
+//     to the hooks, which answer a scroll with the next slice at once.
 //   - The mouse wheel never reaches a Client: it arrives at the pane as a
 //     `ui.scroll` event, which the hooks redirect here via isOverViewport().
+
+import type { LineRow } from './viewport-layout'
+import { fitLine } from './ledger'
 
 export type ViewportState = { offset: number; collapsed: boolean }
 
@@ -16,15 +20,16 @@ export type Intent =
   | { type: 'scroll'; by: number } // move the window by N lines (negative = up)
   | { type: 'copy' } //               put the FULL text on the clipboard
   | { type: 'toggle' } //             collapse <-> expand in place
-  | { type: 'expand' } //             pop out into a pane of its own (T7)
+// (Pop-out, a pane of its own, returns with T7.)
 
 // What the hooks hand the Client on each draw: only the visible slice,
 // which keeps props far below the 100k-character Client props cap.
 export type ViewportProps = {
   title: string
-  lines: string[] //   the visible slice only
-  startLine: number // 0-based index of lines[0] in the full text
-  total: number //     line count of the full text
+  rows: LineRow[] //   the visible slice only (viewport-layout.ts#layout)
+  gutterWidth: number // 0: no gutter
+  startLine: number // 0-based index of rows[0] in the laid-out document
+  total: number //     row count of the laid-out document
   height: number //    body rows the viewport shows when expanded
   collapsed: boolean
 }
@@ -41,7 +46,7 @@ export const clampOffset = (offset: number, total: number, height: number): numb
 // Apply one Intent to a viewport's state, returning the new state:
 //   - scroll: shift the offset, then clamp it to the text
 //   - toggle: flip collapsed
-//   - copy / expand: no state change (the hooks act on them directly)
+//   - copy: no state change (the hooks act on it directly)
 export const apply = (
   state: ViewportState,
   intent: Intent,
@@ -78,27 +83,39 @@ type Hit = { from: number; to: number; intent: Intent }
 
 // Build the title row's text AND the column range of each clickable control,
 // so the Client can map a pointer click's x to the control under it:
-//   1. arrow + title + "first–last/total" line range
-//   2. append each control label, recording [from, to) columns as we go
-// Example: "▾ transcript  1–12/500  [−] [copy] [⤢]"
+//   1. the ▾ / ▸ marker, a toggle itself (it reads as one), then the title
+//      and the "first–last/total" row range
+//   2. wider than `columns`: the title is cut first (ledger.ts#fitLine), and
+//      when fewer than MIN_TITLE columns would be left for it the range goes
+//      too, so the controls fit on the row the clicks are tested on (down to
+//      14 columns: the marker and the controls alone)
+//   3. append each control label, recording [from, to) columns as we go
+// Example: "▾ transcript  1–12/500  [−] [copy]"
+const MIN_TITLE = 8
 export const titleBar = (
   title: string,
   startLine: number,
   shown: number,
   total: number,
   collapsed: boolean,
+  columns = Infinity,
 ): { text: string; hits: Hit[] } => {
   const controls: [string, Intent][] = [
     [collapsed ? '[+]' : '[−]', { type: 'toggle' }],
     ['[copy]', { type: 'copy' }],
-    ['[⤢]', { type: 'expand' }],
   ]
+  const controlsWidth = controls.reduce((sum, [label]) => sum + 1 + label.length, 0) // " [−] [copy]"
   const range = total === 0 ? 'empty' : `${startLine + 1}–${startLine + shown}/${total}`
-  let text = `${collapsed ? '▸' : '▾'} ${title}  ${range} `
-  const hits: Hit[] = []
+  const marker = `${collapsed ? '▸' : '▾'} `
+  const withRange = columns - marker.length - `  ${range} `.length - controlsWidth //       2
+  const tail = withRange >= MIN_TITLE ? `  ${range} ` : ' '
+  const room = columns - marker.length - tail.length - controlsWidth
+  const fitted = room > 1 ? fitLine(title, room) : '' // a lone "…" says nothing: drop the title
+  let text = `${marker}${fitted}${tail}` //                                                1
+  const hits: Hit[] = [{ from: 0, to: 1, intent: { type: 'toggle' } }]
   for (const [label, intent] of controls) {
     text += ' '
-    hits.push({ from: text.length, to: text.length + label.length, intent }) // columns this label occupies
+    hits.push({ from: text.length, to: text.length + label.length, intent }) // columns this label occupies  3
     text += label
   }
 

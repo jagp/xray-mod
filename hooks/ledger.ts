@@ -3,9 +3,12 @@
 //
 // The hooks in register.tsx feed it at four moments:
 //   turn.start     -> startTurn    a new entry; the oldest drops past TURN_CAP
-//   turn.step, before the request -> startStep   notes the tally's size
+//   turn.step, before the request -> startStep   notes the tally's size and
+//                                                the newest row (an anchor)
 //   turn.step, after the response -> finishStep  usage + tools asked for
-//   turn.complete  -> completeTurn  duration, why it ended, the tally's size
+//   turn.complete  -> completeTurn  duration, why it ended, the tally's size,
+//                                   the newest row (the last step's end)
+// The anchors let the Turns tab read back a step's own rows (step-content.ts).
 //
 // "Added" for a step is the tally's growth from its start to the next step's
 // start (or the turn's end), so it counts the step's own response and the
@@ -54,11 +57,14 @@ export const startTurn = (
 export const startStep = (
   turns: readonly TurnEntry[],
   turnId: string,
-  step: { index: number; at: number; tallyChars: number },
+  step: { index: number; at: number; tallyChars: number; uuid?: string },
 ): TurnEntry[] =>
   withTurn(turns, turnId, turn => ({
     ...turn,
-    steps: [...turn.steps, { index: step.index, startedAt: step.at, usage: null, tools: [], tallyAtStart: step.tallyChars }],
+    steps: [
+      ...turn.steps,
+      { index: step.index, startedAt: step.at, usage: null, tools: [], tallyAtStart: step.tallyChars, ...(step.uuid ? { startUuid: step.uuid } : {}) },
+    ],
   }))
 
 // The API's usage names, as TurnUsage carries them.
@@ -95,9 +101,15 @@ export const finishStep = (
 export const completeTurn = (
   turns: readonly TurnEntry[],
   turnId: string,
-  end: { durationMs: number; reason: string; tallyChars: number },
+  end: { durationMs: number; reason: string; tallyChars: number; uuid?: string },
 ): TurnEntry[] =>
-  withTurn(turns, turnId, turn => ({ ...turn, durationMs: end.durationMs, reason: end.reason, tallyAtEnd: end.tallyChars }))
+  withTurn(turns, turnId, turn => ({
+    ...turn,
+    durationMs: end.durationMs,
+    reason: end.reason,
+    tallyAtEnd: end.tallyChars,
+    ...(end.uuid ? { endUuid: end.uuid } : {}),
+  }))
 
 // What a step added to the window, in estimated tokens: the tally's growth to
 // the next step's start, or to the turn's end for the last step. Undefined
@@ -157,14 +169,15 @@ export const turnTitle = (turn: TurnEntry, marker = '▸', width = Infinity): st
 
 // One step: its usage, what it added, its wall time (request sent to
 // response read), and the tools it asked for. The tool list is last, so it
-// is the part a narrow pane cuts.
-export const stepLine = (turn: TurnEntry, position: number, fmt: (n: number) => string, width = Infinity): string => {
+// is the part a narrow pane cuts. `marker` leads the step's number: the
+// pane's ▸ / ▾, where the line opens the step's rows (register.tsx).
+export const stepLine = (turn: TurnEntry, position: number, fmt: (n: number) => string, width = Infinity, marker = ''): string => {
   const step = turn.steps[position]
   if (!step) return ''
   const added = addedTokens(turn, position)
   const addedCell = (added === undefined ? '—' : `+${fmt(added)}`).padStart(8)
   const time = (step.endedAt === undefined ? '—' : `${((step.endedAt - step.startedAt) / 1000).toFixed(1)}s`).padStart(7)
-  const line = `${String(step.index).padEnd(6)}${usageCells(step.usage, fmt)}${addedCell}${time}  ${step.tools.join(', ')}`
+  const line = `${`${marker}${step.index}`.padEnd(6)}${usageCells(step.usage, fmt)}${addedCell}${time}  ${step.tools.join(', ')}`
 
   return fitLine(line.trimEnd(), width)
 }

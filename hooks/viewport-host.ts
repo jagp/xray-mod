@@ -1,0 +1,87 @@
+// viewport-host.ts: the hooks' side of every viewport (T6). register.tsx
+// draws a viewport through here, and answers its Client's intents from here.
+//
+// Each open viewport, by its Client key, keeps its document laid out at the
+// width it was last drawn at (viewport-layout.ts#layout). The cache spares
+// a redraw, and every scroll tick, from building the document again: a step
+// viewport's document is read out of the transcript. A different document
+// (its `id`) or width lays it out afresh; so does a compaction, which drops
+// the step viewport's entry (forgetViewport, from register.tsx).
+//
+// The cache is module memory: a reload empties it, and the next draw fills
+// it again. A Client intent for a key not in it is not ours (or not drawn
+// yet since a reload) and is answered with nothing.
+
+import { documentText, layout } from './viewport-layout'
+import type { Layout, ViewDocument } from './viewport-layout'
+import { apply, clampOffset } from './viewport-model'
+import type { Intent, ViewportProps, ViewportState } from './viewport-model'
+
+export type Laid = {
+  id: string //     which document: a new id lays it out again
+  width: number //  the columns it was laid out to
+  height: number // body rows the viewport shows
+  title: string
+  layout: Layout
+  text: string //   the whole document as plain text, for copy
+  lineCount: number
+}
+
+const laid = new Map<string, Laid>()
+
+// The viewport `key`'s laid-out document: the cached one when its id and
+// width still match, else `build()` laid out and cached.
+export const laidOut = async (
+  key: string,
+  id: string,
+  width: number,
+  height: number,
+  build: () => ViewDocument | Promise<ViewDocument>,
+): Promise<Laid> => {
+  const hit = laid.get(key)
+  if (hit && hit.id === id && hit.width === width && hit.height === height) return hit
+  const document = await build()
+  const text = documentText(document)
+  const entry = { id, width, height, title: document.title, layout: layout(document, width), text, lineCount: text.split('\n').length }
+  laid.set(key, entry)
+
+  return entry
+}
+
+export const cachedViewport = (key: string): Laid | undefined => laid.get(key)
+
+// The body rows the viewport `key` draws: its height, or fewer for a
+// document shorter than that (register.tsx#drawViewport sizes its Client the
+// same way); 0 before it is first drawn.
+export const bodyRows = (key: string): number => {
+  const entry = laid.get(key)
+
+  return entry ? Math.min(entry.height, entry.layout.rows.length) : 0
+}
+
+export const forgetViewport = (key: string): void => {
+  laid.delete(key)
+}
+
+// The Client's props for one state: the slice of rows in view. The offset
+// is clamped here as well, since a narrower width lays the same document
+// out in more rows (and a wider one in fewer) under a stored offset.
+export const sliceProps = (entry: Laid, state: ViewportState): ViewportProps => {
+  const total = entry.layout.rows.length
+  const offset = clampOffset(state.offset, total, entry.height)
+
+  return {
+    title: entry.title,
+    rows: entry.layout.rows.slice(offset, offset + entry.height),
+    gutterWidth: entry.layout.gutterWidth,
+    startLine: offset,
+    total,
+    height: entry.height,
+    collapsed: state.collapsed,
+  }
+}
+
+// Fold a scroll or toggle intent into a viewport's state against its
+// laid-out document (copy changes nothing: the caller copies `text`).
+export const nextState = (entry: Laid, state: ViewportState, intent: Intent): ViewportState =>
+  apply(state, intent, entry.layout.rows.length, entry.height)
