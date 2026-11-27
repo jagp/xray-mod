@@ -96,7 +96,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(copied).toBe(documentText(DEMO_DOCUMENT))
     expect(toasts.join(' ')).toContain(`Copied ${copied.split('\n').length} lines`)
 
-    // (f) no pop-out control until T7
+    // (f) the pop-out is the [open] control (popout.harness.test.ts), not the
+    // ⤢ glyph, which this terminal's font draws as ↙
     expect(await drawnText(ui)).not.toContain('⤢')
 
     // A narrower pane lays the text out in more rows; the offset holds.

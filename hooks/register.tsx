@@ -12,8 +12,8 @@ import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
 import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
-import { rowText } from './viewport-layout'
-import type { ViewDocument } from './viewport-layout'
+import { layout, rowText } from './viewport-layout'
+import type { LineRow, ViewDocument } from './viewport-layout'
 import { INITIAL, isOverViewport, titleBar } from './viewport-model'
 import { captureWindow, recordWindow, scrubbed, scrubLabel, sealWindows, stepScrub, windowTable } from './window-history'
 import type { Intent, ViewportProps } from './viewport-model'
@@ -42,6 +42,8 @@ const windows = atom({ plugin: 'xray-mod', key: 'windows' } as const, [], { shap
 const scrub = atom({ plugin: 'xray-mod', key: 'scrub' } as const, null)
 // The step whose rows the Turns tab shows in a viewport, or null (T6).
 const stepView = atom({ plugin: 'xray-mod', key: 'stepView' } as const, null)
+// Each pop-out's sequence number (T7): the pop-out pane reads it to redraw.
+const popout = atom({ plugin: 'xray-mod', key: 'popout' } as const, 0)
 
 // The tally's total size in chars: what the ledger diffs to find what a step added.
 const totalChars = (tally: Readonly<Record<string, { chars: number }>>): number =>
@@ -89,6 +91,34 @@ const copyViewport = async ($: EngineInterface, key: string, surface: Surface) =
   $.ui.toast(copied.isCopied ? `Copied ${entry.lineCount} lines` : `Copy failed: ${copied.reason}`)
 }
 
+// --- The pop-out (T7) -------------------------------------------------------
+// A viewport's [open] (or, with no Client, its "open" button) shows its
+// whole document in a pane of its own, which scrolls natively; Escape, or
+// the pane's own close, closes it. One pop-out at a time: another replaces it.
+export const POP_PANE = 'xray-mod-view'
+// The most rows the pop-out draws: the engine refuses a tree past its
+// limits (unstated), and a large tool result lays out to thousands of rows.
+// The rest are a [copy] away.
+const POP_ROWS = 2000
+// The document popped out, kept at press time (a step's cached document is
+// dropped when another step is picked). Module memory: a reload empties it,
+// and the pane then says so.
+let popped: ViewDocument | undefined
+
+// Pop the viewport `key` out:
+//   1. keep its document, and bump the `popout` atom so an open pop-out
+//      pane draws again with it (an open id only retitles)
+//   2. open (or retitle) the pane, asking for the keyboard and for Escape
+//      to close it; a pane the surface won't place yet says why
+const popOut = async ($: EngineInterface, key: string) => {
+  const entry = cachedViewport(key)
+  if (!entry) return
+  popped = entry.document //                                                  1
+  await update($, popout, sequence => sequence + 1)
+  const opened = await $.ui.open({ id: POP_PANE, title: entry.title, focus: true, closeOnEscape: true }) // 2
+  if (!opened.isPlaced) $.ui.toast(`Pop-out not drawn: ${opened.reason}`)
+}
+
 // The surfaces that draw a Client; mobile and vscode have none (the
 // plugin-authoring reference), and get a plain fallback instead.
 const drawsClient = (surface: Surface) => surface === 'terminal' || surface === 'desktop'
@@ -131,6 +161,16 @@ const wheelScrollsViewport = async (
   return false
 }
 
+// Laid-out rows as Text rows, each styled as its layout says (a heading
+// bold, a fence or quote dim), keyed under `key`: the fallback's body and
+// the pop-out's (viewport.tsx draws the same for the Client).
+const rowTexts = (Text: Elements['Text'], key: string, rows: readonly LineRow[], gutterWidth: number) =>
+  rows.map((row, index) => (
+    <Text key={`${key}/row-${index}`} bold={row.style === 'heading'} dimColor={row.style === 'dim'}>
+      {rowText(row, gutterWidth)}
+    </Text>
+  ))
+
 // Draw one viewport from its props (viewport-host.ts#sliceProps):
 //   - terminal / desktop: the Client (viewport.tsx), title row + body rows
 //   - anywhere else, or after that Client failed there (faulted): the same title and slice as plain rows, then buttons
@@ -158,15 +198,12 @@ const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, 
   return (
     <Box key={key} flexDirection="column">
       <Text bold>{title}</Text>
-      {!props.collapsed && props.rows.map((row, index) => (
-        <Text key={`${key}/row-${index}`} bold={row.style === 'heading'} dimColor={row.style === 'dim'}>
-          {rowText(row, props.gutterWidth)}
-        </Text>
-      ))}
+      {!props.collapsed && rowTexts(Text, key, props.rows, props.gutterWidth)}
       <Box>
         {canPage && <Button key={`${key}/up`} label="▲ page" onPress={() => scroll(-props.height)} />}
         {canPage && <Button key={`${key}/down`} label="▼ page" onPress={() => scroll(props.height)} />}
         <Button key={`${key}/toggle`} label={props.collapsed ? 'expand' : 'collapse'} onPress={() => applyToViewport($, key, { type: 'toggle' })} />
+        <Button key={`${key}/open`} label="open" onPress={() => popOut($, key)} />
         <Button key={`${key}/copy`} label="copy" onPress={() => copyViewport($, key, surface)} />
       </Box>
     </Box>
@@ -564,9 +601,39 @@ export const register: Register = (on, options) => {
 
       return {}
     }
+    if (intent.type === 'popout') {
+      await popOut($, e.element)
+
+      return {}
+    }
     const props = await applyToViewport($, e.element, intent)
 
     return props ? { props } : {}
+  })
+
+  // The pop-out pane (T7): the popped document laid out at this pane's own
+  // width, every row a plain Text (no Client: the pane scrolls itself), up
+  // to POP_ROWS. Reading `popout` redraws it at each pop-out.
+  on('ui.render', { component: 'Pane', requestId: POP_PANE }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e)
+    await read($, popout)
+    if (!popped) return <Text dimColor>Nothing popped out: press [open] on a viewport.</Text>
+    const { rows, gutterWidth } = layout(popped, e.props.bodyColumns)
+    const hidden = rows.length - POP_ROWS
+
+    return (
+      <Box flexDirection="column">
+        {rowTexts(Text, 'pop', rows.slice(0, POP_ROWS), gutterWidth)}
+        {hidden > 0 && <Text dimColor>{`… ${hidden} more rows: [copy] on the viewport copies them all.`}</Text>}
+      </Box>
+    )
+  })
+
+  // Closed (Escape, its close mark, an unload): forget the document.
+  on('ui.close', async ($, e, next) => {
+    if (e.id === POP_PANE) popped = undefined
+
+    return next(e)
   })
 
   // A viewport Client that fails (loading, drawing, running) is drawn as

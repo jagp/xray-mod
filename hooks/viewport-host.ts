@@ -22,6 +22,7 @@ export type Laid = {
   width: number //  the columns it was laid out to
   height: number // body rows the viewport shows
   title: string
+  document: ViewDocument // as built, for a pop-out to lay out at its own width (T7)
   layout: Layout
   text: string //   the whole document as plain text, for copy
   lineCount: number
@@ -42,7 +43,7 @@ export const laidOut = async (
   if (hit && hit.id === id && hit.width === width && hit.height === height) return hit
   const document = await build()
   const text = documentText(document)
-  const entry = { id, width, height, title: document.title, layout: layout(document, width), text, lineCount: text.split('\n').length }
+  const entry = { id, width, height, title: document.title, document, layout: layout(document, width), text, lineCount: text.split('\n').length }
   laid.set(key, entry)
 
   return entry
