@@ -16,7 +16,10 @@ import type { ViewportProps } from './viewport-model'
 // and redraw this instance with its next slice. See viewport-model.ts.
 const Viewport: ClientModule<ViewportProps> = (props, surface) => {
   const { Box, Text } = surface.elements
-  const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed)
+  const width = surface.columns > 0 ? surface.columns : 200 // 0 before the first layout
+  // The title row fitted to this region's width, so its controls stay on
+  // row 0, where the clicks are tested (viewport-model.ts#titleBar).
+  const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed, width)
 
   // Keys arrive only while a click has given this instance the focus.
   surface.onKey(event => {
@@ -35,7 +38,6 @@ const Viewport: ClientModule<ViewportProps> = (props, surface) => {
   // the gutter's line numbers and each row's style. Each is still cut to
   // this region's own width, in case it is narrower, so one row never wraps
   // into two, which would throw off the hooks' row math (isOverViewport).
-  const width = surface.columns > 0 ? surface.columns : 200 // 0 before the first layout
   const body = props.collapsed
     ? []
     : props.rows.map(row =>

@@ -55,6 +55,21 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
+test("a narrow pane's step viewport keeps its title controls on one row", async ($, on) => {
+  const kit = await stepViewKit($, on)
+  await readThenAnswer(kit, $)
+  const ui = await kit.mount('terminal', 30)
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'turn/t1' })
+  await ui.press({ key: 'turn/t1/0' })
+  await ui.resize({ columns: 30, rows: 13, in: 'step' }) // the surface lays its region out
+  const drawn = (await ui.drawn({ in: 'step' })) as { children: { children: string[] }[] }
+  const title = drawn.children[0]?.children[0] ?? ''
+  expect(title.endsWith('[−] [copy]')).toBe(true)
+  expect(title.length).toBeLessThanOrEqual(30)
+  await ui.unmount()
+})
+
 test('a step opened after another starts at its own top, not where the last one was left', async ($, on) => {
   const kit = await stepViewKit($, on)
   await readThenAnswer(kit, $)

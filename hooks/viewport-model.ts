@@ -11,6 +11,7 @@
 //     `ui.scroll` event, which the hooks redirect here via isOverViewport().
 
 import type { LineRow } from './viewport-layout'
+import { fitLine } from './ledger'
 
 export type ViewportState = { offset: number; collapsed: boolean }
 
@@ -84,25 +85,35 @@ type Hit = { from: number; to: number; intent: Intent }
 // so the Client can map a pointer click's x to the control under it:
 //   1. the ▾ / ▸ marker, a toggle itself (it reads as one), then the title
 //      and the "first–last/total" row range
-//   2. append each control label, recording [from, to) columns as we go
+//   2. wider than `columns`: the title is cut first (ledger.ts#fitLine), and
+//      when fewer than MIN_TITLE columns would be left for it the range goes
+//      too, so the controls always fit on the row the clicks are tested on
+//   3. append each control label, recording [from, to) columns as we go
 // Example: "▾ transcript  1–12/500  [−] [copy]"
+const MIN_TITLE = 8
 export const titleBar = (
   title: string,
   startLine: number,
   shown: number,
   total: number,
   collapsed: boolean,
+  columns = Infinity,
 ): { text: string; hits: Hit[] } => {
   const controls: [string, Intent][] = [
     [collapsed ? '[+]' : '[−]', { type: 'toggle' }],
     ['[copy]', { type: 'copy' }],
   ]
+  const controlsWidth = controls.reduce((sum, [label]) => sum + 1 + label.length, 0) // " [−] [copy]"
   const range = total === 0 ? 'empty' : `${startLine + 1}–${startLine + shown}/${total}`
-  let text = `${collapsed ? '▸' : '▾'} ${title}  ${range} ` //                          1
+  const marker = `${collapsed ? '▸' : '▾'} `
+  const withRange = columns - marker.length - `  ${range} `.length - controlsWidth //       2
+  const tail = withRange >= MIN_TITLE ? `  ${range} ` : ' '
+  const room = columns - marker.length - tail.length - controlsWidth
+  let text = `${marker}${fitLine(title, Math.max(0, room))}${tail}` //                       1
   const hits: Hit[] = [{ from: 0, to: 1, intent: { type: 'toggle' } }]
   for (const [label, intent] of controls) {
     text += ' '
-    hits.push({ from: text.length, to: text.length + label.length, intent }) // columns this label occupies
+    hits.push({ from: text.length, to: text.length + label.length, intent }) // columns this label occupies  3
     text += label
   }
 

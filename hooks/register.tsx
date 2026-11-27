@@ -132,7 +132,9 @@ const wheelScrollsViewport = async (
 //   - anywhere else: the same title and slice as plain rows, then buttons
 //     for what the Client's keys and title controls do there: a page up or
 //     down, collapse, copy (each runs applyToViewport / copyViewport)
-const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, key: string, props: ViewportProps) => {
+// `columns`: the pane's width, which the title row is fitted to (0, not
+// laid out yet: no cut).
+const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, key: string, props: ViewportProps, columns: number) => {
   const { Box, Text, Button } = elements
   if (drawsClient(surface) && 'Client' in elements) {
     // Title row + body; a document shorter than the body takes only its rows.
@@ -140,7 +142,7 @@ const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, 
     return <elements.Client key={key} module="./viewport.tsx" props={props} height={props.collapsed ? 1 : bodyRows + 1} />
   }
   // The title row up to its first control: "▾ demo  1–12/540".
-  const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed)
+  const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed, columns > 0 ? columns : Infinity)
   const title = bar.text.slice(0, bar.hits[1]?.from ?? bar.text.length).trimEnd()
   const scroll = (by: number) => applyToViewport($, key, { type: 'scroll', by })
 
@@ -527,7 +529,7 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         <Text dimColor>Wheel over the viewport scrolls it; elsewhere scrolls the pane.</Text>
         <Text> </Text>
-        {drawViewport($, elements, e.surface, DEMO_KEY, sliceProps(entry, state))}
+        {drawViewport($, elements, e.surface, DEMO_KEY, sliceProps(entry, state), e.props.bodyColumns)}
         {Array.from({ length: 30 }, (_, index) => (
           <Text key={`filler-${index}`} dimColor>
             pane filler {index + 1}
@@ -915,7 +917,7 @@ export const register: Register = (on, options) => {
       const entry = await laidOut(STEP_KEY, `${turn.turnId}/${position}/${end}`, columns, STEP_HEIGHT, () => readStep($, turn, position, following))
       const state = (await read($, viewports))[STEP_KEY] ?? INITIAL
 
-      return drawViewport($, elements, e.surface, STEP_KEY, sliceProps(entry, state))
+      return drawViewport($, elements, e.surface, STEP_KEY, sliceProps(entry, state), columns)
     }
 
     // The Turns tab's rows, top to bottom, each one drawn row (lines are

@@ -37,6 +37,18 @@ test('each title control is clickable exactly where its label is drawn', () => {
   expect(text).toBe('▾ demo.txt  1–12/500  [−] [copy]')
 })
 
+test('a narrow title row cuts the title, then the range, and keeps both controls', () => {
+  const at = (columns: number) => titleBar('step 0 · what it added', 0, 12, TOTAL, false, columns)
+  expect(at(200).text).toBe('▾ step 0 · what it added  1–12/500  [−] [copy]') // room: as is
+  expect(at(40).text).toBe('▾ step 0 · what i…  1–12/500  [−] [copy]')
+  expect(at(24).text).toBe('▾ step 0 · …  [−] [copy]') // too narrow for the range too
+  for (const columns of [60, 40, 30, 24, 18]) {
+    const { text, hits } = at(columns)
+    expect(text.length).toBeLessThanOrEqual(columns)
+    expect(hits.map(hit => text.slice(hit.from, hit.to))).toEqual(['▾', '[−]', '[copy]'])
+  }
+})
+
 test('a wheel tick counts as on the viewport only over its body rows', () => {
   // Body at tree rows 3..14; the pane scrolled down 2 rows.
   expect(isOverViewport(2, 0, 3, HEIGHT)).toBe(false) // tree row 2: title row
