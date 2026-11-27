@@ -183,6 +183,14 @@ with per-step usage; human review.
 - [ ] **T16 · Footer pill `⋐∿⋑`** (S). Replace the `◧` opener with the lens
   barrel `⋐∿⋑ 71%`; the wave inverts (`∿` ↔ `∽`) while a measurement runs and
   holds still when settled. Check the glyphs render in a real terminal.
+- [ ] **T17 · Reveal on hover** (S–M). Anything the pane cuts to fit (a
+  turn's prompt in the Turns tab, table names, the scrub label, ledger
+  lines) shows its full text in a floating box under the pointer while it
+  is hovered. Engine-native: the row is a `Box` hover scope holding a
+  `position: "absolute"` Box drawn `display: "none"` with
+  `hover: { display: "flex" }`, so no hook runs (BoxHoverProps). Added
+  2026-11-27 at the owner's request. Check terminal and desktop; mobile has
+  no pointer, so it keeps the cut text.
 
 ## Risks and mitigations
 
