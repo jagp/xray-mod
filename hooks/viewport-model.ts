@@ -87,7 +87,8 @@ type Hit = { from: number; to: number; intent: Intent }
 //      and the "first–last/total" row range
 //   2. wider than `columns`: the title is cut first (ledger.ts#fitLine), and
 //      when fewer than MIN_TITLE columns would be left for it the range goes
-//      too, so the controls always fit on the row the clicks are tested on
+//      too, so the controls fit on the row the clicks are tested on (down to
+//      14 columns: the marker and the controls alone)
 //   3. append each control label, recording [from, to) columns as we go
 // Example: "▾ transcript  1–12/500  [−] [copy]"
 const MIN_TITLE = 8
@@ -109,7 +110,8 @@ export const titleBar = (
   const withRange = columns - marker.length - `  ${range} `.length - controlsWidth //       2
   const tail = withRange >= MIN_TITLE ? `  ${range} ` : ' '
   const room = columns - marker.length - tail.length - controlsWidth
-  let text = `${marker}${fitLine(title, Math.max(0, room))}${tail}` //                       1
+  const fitted = room > 1 ? fitLine(title, room) : '' // a lone "…" says nothing: drop the title
+  let text = `${marker}${fitted}${tail}` //                                                1
   const hits: Hit[] = [{ from: 0, to: 1, intent: { type: 'toggle' } }]
   for (const [label, intent] of controls) {
     text += ' '

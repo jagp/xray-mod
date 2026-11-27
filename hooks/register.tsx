@@ -146,8 +146,10 @@ const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, 
     return <elements.Client key={key} module="./viewport.tsx" props={props} height={props.collapsed ? 1 : bodyRows + 1} />
   }
   // The title row up to its first control: "▾ demo  1–12/540".
-  const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed, columns > 0 ? columns : Infinity)
-  const title = bar.text.slice(0, bar.hits[1]?.from ?? bar.text.length).trimEnd()
+  // Its controls are Buttons on a row of their own, so the title row needs
+  // no room for them: built whole, then fitted to the pane.
+  const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed)
+  const title = fitLine(bar.text.slice(0, bar.hits[1]?.from ?? bar.text.length).trimEnd(), columns > 0 ? columns : Infinity)
   const scroll = (by: number) => applyToViewport($, key, { type: 'scroll', by })
   // Page buttons only when there is somewhere to page to: open, and longer
   // than the viewport. The toggle is a word (a Button draws its own frame).

@@ -42,7 +42,8 @@ test('a narrow title row cuts the title, then the range, and keeps both controls
   expect(at(200).text).toBe('▾ step 0 · what it added  1–12/500  [−] [copy]') // room: as is
   expect(at(40).text).toBe('▾ step 0 · what i…  1–12/500  [−] [copy]')
   expect(at(24).text).toBe('▾ step 0 · …  [−] [copy]') // too narrow for the range too
-  for (const columns of [60, 40, 30, 24, 18]) {
+  expect(at(14).text).toBe('▾   [−] [copy]') // no room for any of the title
+  for (const columns of [60, 40, 30, 24, 18, 15, 14]) {
     const { text, hits } = at(columns)
     expect(text.length).toBeLessThanOrEqual(columns)
     expect(hits.map(hit => text.slice(hit.from, hit.to))).toEqual(['▾', '[−]', '[copy]'])
