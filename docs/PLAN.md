@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T5b done; T5c (turn snapshots) next.
+Status: T0–T5c done; Checkpoint B (human review) pending; T6 next.
 
 ## Overview
 
@@ -121,8 +121,24 @@ evidence, at the owner's call to move forward:
   newest first, each title opening its step table, drawn from the same
   `ledger.ts` lines as `/xray-mod-turns`. Deferred: drill-down into
   viewports, which needs the finished viewport (T6).
-- [ ] **T5c · Turn snapshots + scrub** (M). Compact per-turn snapshot of the
+- [x] **T5c · Turn snapshots + scrub** (M). Compact per-turn snapshot of the
   window composition; pick a past turn to see it in the two-column table.
+  Done: `hooks/window-history.ts` (pure). The after-turn count (the
+  `session.measure` hook) stores the *built* table for the ledger's newest
+  turn, bound when queued, in state key `windows` (shape `windows-1`; capped
+  and pruned with the ledger). The Window tab's scrub bar steps
+  `◂ older` / `newer ▸` / `live` (state key `scrub`), and an open turn in
+  Turns has `window at this turn`. A past turn draws its own header, badges
+  and table under a label led by `past` (`past · running` while the ledger
+  has it unfinished).
+  Deviations: items are capped at 20 per group, the rest folded into one
+  `… N more` row (sums kept); a test holds 20 crowded turns under 300 KB.
+  Deferred rows and the shift log are live only. Only the after-turn count
+  files a window, not each step. A main-loop compaction seals completed
+  turns, so a later count can't refile one as compacted.
+  Known gaps: an after-turn count that lands after the next turn starts
+  (a queued prompt) files under the new turn, leaving the old one without
+  a window. Event ordering was proved in the test kit only; not live-checked.
 
 **Checkpoint B:** table matches /context; toggle visible; turn ledger agrees
 with per-step usage; human review.
@@ -172,7 +188,7 @@ with per-step usage; human review.
 | Skill body misattributed by adjacency | Med | T2 fixtures; uncertain items marked `~` |
 | No per-block exact count op | Med | T4 verifies; exact-per-category fallback, honest badge |
 | Transcript walk slows each step | Med | Incremental walk (T14), debounce |
-| Turn snapshots grow state | Med | Compact rows, cap N turns (T5c) |
+| Turn snapshots grow state | Med | Compact rows, 20 items a group, cap N turns, size test (T5c) |
 | Repo not hot-reloaded by this session | Low | Env var / `--plugin-dir`, or edit in dev-mods and sync |
 
 ## Open questions
