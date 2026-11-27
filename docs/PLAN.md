@@ -176,15 +176,15 @@ with per-step usage; human review.
   narrow widths (title cut, then range, controls kept); a `ui.fault` on a
   viewport Client switches it to the plain fallback; `\r\n` splits lines;
   the fallback's toggle is a word and pages only a long document.
+  Round 2 (FIX-THEN-SHIP), fixed: the wheel's pane offset is seeded from
+  each draw's `scroll.offset` (it was lost on a reload and stale after an
+  engine clamp); reopening a step reads it again, so a momentary deny
+  shows "gone" only until then; the fallback title fits the whole row.
   Known gaps: engine anchoring ("listed or not") is stubbed in the test
-  kit, so the step cut needs a live check; a momentary deny is cached as
-  "gone" until the anchors, width or a compaction change it; the pane's
-  wheel offset is only what last passed through `ui.scroll` (a reload
-  resets it: the render input carries no offset to seed it from); the
-  autocompact/count row is not width-fitted (its Button's frame can't be
-  measured), so at very narrow widths the wheel's row count can be off by
-  one; the `ui.fault` path is untested (the test kit can't raise one).
-  Not live-checked.
+  kit, so the step cut needs a live check; the autocompact/count row is
+  not width-fitted (its Button's frame can't be measured), so at very
+  narrow widths the wheel's row count can be off by one; the `ui.fault`
+  path is untested (the test kit can't raise one). Not live-checked.
 - [ ] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
   Escape closes.
 - [ ] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
