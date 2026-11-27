@@ -83,6 +83,7 @@ export type StepEntry = {
   usage: StepUsage | null // null: no response, or one without usage
   tools: string[] //    the tool calls the response asked for, by name
   tallyAtStart: number // the attribution tally's chars when the step began
+  startUuid?: string // the newest stored row's uuid then (step-content.ts)
 }
 
 // One main-loop turn: a prompt, its steps, how it ended.
@@ -94,6 +95,7 @@ export type TurnEntry = {
   durationMs?: number // absent while the turn runs
   reason?: string //    answer | aborted | refusal | error
   tallyAtEnd?: number // the tally's chars when the turn completed
+  endUuid?: string //   the newest stored row's uuid then: the last step's end
 }
 
 // --- T5c turn snapshots (hooks/window-history.ts) ----------------------------
@@ -140,7 +142,8 @@ declare module 'claude-code' {
       // Shaped: register.tsx tags it ('snapshot-2') so an older stored value is declined.
       snapshot: Shaped<Snapshot | null>
       log: Shift[]
-      attribution: { ledger: Ledger; tally: Record<string, Tally> }
+      // lastUuid: the newest row session.append stored, the ledger's anchor (T6).
+      attribution: { ledger: Ledger; tally: Record<string, Tally>; lastUuid?: string }
       viewports: Record<string, ViewportState>
       // Which table rows are open in the pane, keyed by contributions.ts Node.key.
       expanded: Record<string, boolean>

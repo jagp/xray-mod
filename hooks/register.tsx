@@ -191,8 +191,10 @@ const attribution = atom(
 //   2. add each contribution's chars to its source:item total
 //   3. count a call once, on its first contribution (the tool_use itself)
 //   4. remember whether any of an item's chars were linked by arrival order
-const recordRow = ($: EngineInterface, row: AttributionRow) =>
-  update($, attribution, ({ ledger, tally }) => {
+//   5. remember the stored row's uuid: the turn ledger's anchor (ledger.ts);
+//      a row stored without one leaves the last anchor standing
+const recordRow = ($: EngineInterface, row: AttributionRow, uuid: string | undefined) =>
+  update($, attribution, ({ ledger, tally, lastUuid }) => {
     const out = classify(row, ledger) //                                      1
     const next = { ...tally }
     for (const part of out.contributions) {
@@ -206,7 +208,7 @@ const recordRow = ($: EngineInterface, row: AttributionRow) =>
       }
     }
 
-    return { ledger: out.ledger, tally: next }
+    return { ledger: out.ledger, tally: next, lastUuid: uuid ?? lastUuid } // 5
   })
 
 export const diffRows = (
@@ -488,9 +490,11 @@ export const register: Register = (on, options) => {
 
   // Every row on its way into the transcript: let it be stored, then classify
   // it. Observe only; a failure here must never cost the session a row.
+  // The uuid is the stored row's, as the engine answered it: the one
+  // $.session.messages({ after }) anchors on.
   on('session.append', async ($, e, next) => {
     const stored = await next(e)
-    await recordRow($, toRow(e))
+    await recordRow($, toRow(e), stored.uuid)
 
     return stored
   }).catch(($, e, next) => next(e))
@@ -559,9 +563,9 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     if (!e.agentId) {
       await quietly(async () => {
-        const tallyChars = totalChars((await read($, attribution)).tally)
+        const { tally, lastUuid } = await read($, attribution)
         await update($, turns, list =>
-          completeTurn(list, e.turnId, { durationMs: e.durationMs, reason: e.reason, tallyChars }),
+          completeTurn(list, e.turnId, { durationMs: e.durationMs, reason: e.reason, tallyChars: totalChars(tally), uuid: lastUuid }),
         )
       })
     }
@@ -599,8 +603,8 @@ export const register: Register = (on, options) => {
     }
     await quietly(async () => { //                                                          2
       const startedAt = await $.clock.now()
-      const tallyChars = totalChars((await read($, attribution)).tally)
-      await update($, turns, list => startStep(list, e.turnId, { index: e.index, at: startedAt, tallyChars }))
+      const { tally, lastUuid } = await read($, attribution)
+      await update($, turns, list => startStep(list, e.turnId, { index: e.index, at: startedAt, tallyChars: totalChars(tally), uuid: lastUuid }))
     })
 
     const result = yield* next(e) //                                                          3
