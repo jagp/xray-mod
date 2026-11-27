@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T5a done; T5b (Turns view) next.
+Status: T0–T5b done; T5c (turn snapshots) next.
 
 ## Overview
 
@@ -115,8 +115,12 @@ evidence, at the owner's call to move forward:
   Live check 2026-11-27 (owner): a 6-step turn's last step added +170 (the
   final answer counted) and its input (413.8k) agreed with /context. The
   same turn showed a cold cache after a resume: step 0 wrote 379k.
-- [ ] **T5b · Turns view** (M). Window · Turns tabs, turn list, step table,
+- [x] **T5b · Turns view** (M). Window · Turns tabs, turn list, step table,
   drill-down into viewports.
+  Done: `Window | Turns (n)` tabs (state key `tab`); Turns lists the ledger
+  newest first, each title opening its step table, drawn from the same
+  `ledger.ts` lines as `/xray-mod-turns`. Deferred: drill-down into
+  viewports, which needs the finished viewport (T6).
 - [ ] **T5c · Turn snapshots + scrub** (M). Compact per-turn snapshot of the
   window composition; pick a past turn to see it in the two-column table.
 
