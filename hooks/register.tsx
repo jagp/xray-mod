@@ -93,6 +93,10 @@ const copyViewport = async ($: EngineInterface, key: string, surface: Surface) =
 // plugin-authoring reference), and get a plain fallback instead.
 const drawsClient = (surface: Surface) => surface === 'terminal' || surface === 'desktop'
 
+// Viewport Clients that failed, as "surface/key" (the ui.fault hook in
+// register()): drawn as the plain fallback from then on, until a reload.
+const faulted = new Set<string>()
+
 type Elements = ReturnType<EngineInterface['ui']['resolve']>
 // A ui.scroll hook's input (wheelScrollsViewport, below).
 type WheelInput = Parameters<Hook<'ui.scroll'>>[1]
@@ -129,14 +133,14 @@ const wheelScrollsViewport = async (
 
 // Draw one viewport from its props (viewport-host.ts#sliceProps):
 //   - terminal / desktop: the Client (viewport.tsx), title row + body rows
-//   - anywhere else: the same title and slice as plain rows, then buttons
+//   - anywhere else, or after that Client failed there (faulted): the same title and slice as plain rows, then buttons
 //     for what the Client's keys and title controls do there: a page up or
 //     down, collapse, copy (each runs applyToViewport / copyViewport)
 // `columns`: the pane's width, which the title row is fitted to (0, not
 // laid out yet: no cut).
 const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, key: string, props: ViewportProps, columns: number) => {
   const { Box, Text, Button } = elements
-  if (drawsClient(surface) && 'Client' in elements) {
+  if (drawsClient(surface) && 'Client' in elements && !faulted.has(`${surface}/${key}`)) {
     // Title row + body; a document shorter than the body takes only its rows.
     const bodyRows = Math.min(props.height, props.total)
     return <elements.Client key={key} module="./viewport.tsx" props={props} height={props.collapsed ? 1 : bodyRows + 1} />
@@ -556,6 +560,18 @@ export const register: Register = (on, options) => {
     const props = await applyToViewport($, e.element, intent)
 
     return props ? { props } : {}
+  })
+
+  // A viewport Client that fails (loading, drawing, running) is drawn as
+  // the plain fallback on that surface from its next draw (drawViewport):
+  // the risk table's answer to a Client the desktop can't run.
+  on('ui.fault', async ($, e, next) => {
+    if (e.module.endsWith('viewport.tsx')) {
+      faulted.add(`${e.surface}/${e.element}`)
+      $.ui.log(`xray-mod: viewport ${e.element} failed on ${e.surface} (${e.phase}), drawing plain rows`)
+    }
+
+    return next(e)
   })
 
   // The wheel reaches the pane, never the Client (wheelScrollsViewport).
