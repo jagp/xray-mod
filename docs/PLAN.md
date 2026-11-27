@@ -129,7 +129,8 @@ with per-step usage; human review.
 
 ### Phase 3: Viewport, finished
 - [ ] **T6 · Viewport** (M). text / code / markdown modes, gutter,
-  collapse/expand, port paging, mobile fallback.
+  collapse/expand, port paging, mobile fallback. Also picks up T5b's
+  deferred part: a step row opens a viewport on what that step added.
 - [ ] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
   Escape closes.
 - [ ] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
