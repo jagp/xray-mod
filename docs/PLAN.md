@@ -111,8 +111,10 @@ evidence, at the owner's call to move forward:
   `turn.complete`; state key `turns`, capped at 20; `/xray-mod-turns`
   prints the last 5. A step's "added" is the tally's growth to the next
   step's start (or the turn's end), so it counts the tool results it set
-  off. Main loop only: subagent steps stay in the shift log. Not yet
-  checked against a live turn.
+  off. Main loop only: subagent steps stay in the shift log.
+  Live check 2026-11-27 (owner): a 6-step turn's last step added +170 (the
+  final answer counted) and its input (413.8k) agreed with /context. The
+  same turn showed a cold cache after a resume: step 0 wrote 379k.
 - [ ] **T5b · Turns view** (M). Window · Turns tabs, turn list, step table,
   drill-down into viewports.
 - [ ] **T5c · Turn snapshots + scrub** (M). Compact per-turn snapshot of the
