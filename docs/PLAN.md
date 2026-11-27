@@ -191,15 +191,22 @@ with per-step usage; human review.
   draws as `↙` here) and an `open` fallback button keep the viewport's
   document and open pane `xray-mod-view` with `focus` and `closeOnEscape`.
   The pane lays the document out at its own width as plain rows, so the
-  pane scrolls it, capped at 2000 rows (the rest a [copy] away). One
-  pop-out at a time: another replaces it (the `popout` atom redraws an
-  open pane); a pane the surface won't place toasts its reason; a close
-  drops the document (module memory, so a reload empties the pane and it
-  says so). The title bar's narrowest fit is now 21 columns.
-  Not checkable in the test kit (needs a live look): Escape closing it,
-  the close hook forgetting the document, whether a click relayed through
-  the Client counts as the person's ask (placement under 144 columns), and
-  what the main pane does while the pop-out shows.
+  pane scrolls it, within an 80k-character / 2000-row budget (the engine
+  refuses a tree past 100,000 serialized characters); the rest are in the
+  pane's own copy. It draws its own close and copy buttons: by the docs a
+  focus request is refused while the person holds the main pane (the
+  [open] click), so Escape may first hand the keys back, and closes the
+  pop-out only at an idle, empty prompt. One pop-out at a time: another
+  replaces it (the `popout` atom redraws an open pane); a pane the
+  surface won't place toasts its reason; a close drops the document
+  (module memory: the count button closes the pop-out before it reloads
+  the module; any other reload leaves it saying "Nothing popped out").
+  The title bar's narrowest fit is now 21 columns.
+  Not checkable in the test kit (needs a live look): Escape and the close
+  mark closing it (the person's ui.close), whether a click relayed through
+  the Client counts as the person's ask (placement under 144 columns),
+  whether the focus request is refused, and what the main pane does while
+  the pop-out shows.
 - [ ] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
   (default `os`), title-bar link. Started early: `display.ts#sourceHref`
   builds the tui-dashboard's `claudectl://open/...` address (else `file://`)
