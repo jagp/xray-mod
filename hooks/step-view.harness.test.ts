@@ -84,6 +84,24 @@ test('on mobile a step that fits its viewport has no page buttons', async ($, on
   await ui.unmount()
 })
 
+test('the wheel finds the viewport in a pane drawn scrolled, before any scroll event', async ($, on) => {
+  const kit = await stepViewKit($, on)
+  await readThenAnswer(kit, $)
+  // Open step 0 unscrolled, then draw the pane 5 rows down (as after a
+  // reload, or a clamp the engine made without a ui.scroll).
+  const ui = await kit.mount('terminal')
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'turn/t1' })
+  await ui.press({ key: 'turn/t1/0' })
+  await ui.unmount()
+  const scrolled = await kit.mount('terminal', 100, 5)
+  // Visible row 4 is tree row 9: the viewport's second body row.
+  await kit.scrollAt(STEP0_BODY + 1 - 5, 3, 5)
+  expect(kit.paneScrolls()).toBe(0)
+  expect(JSON.stringify(await scrolled.drawn({ in: 'step' }))).toContain('4–15/')
+  await scrolled.unmount()
+})
+
 test('a step opened after another starts at its own top, not where the last one was left', async ($, on) => {
   const kit = await stepViewKit($, on)
   await readThenAnswer(kit, $)

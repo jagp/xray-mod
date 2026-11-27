@@ -213,8 +213,9 @@ export const DEMO_DOCUMENT: ViewDocument = {
     },
   ],
 }
-// Each pane's own scroll offset (by requestId) as last passed through
-// ui.scroll; the wheel pointer's row is relative to what the pane shows, so
+// Each pane's own scroll offset (by requestId): the window's first row as
+// the pane last drew (its render props' scroll.offset) or as ui.scroll last
+// moved it. The wheel pointer's row is relative to what the pane shows, so
 // we need it to find the row in the pane's full tree
 // (viewport-model.ts#isOverViewport, wheelScrollsViewport).
 const paneOffsets: Record<string, number> = {}
@@ -527,6 +528,7 @@ export const register: Register = (on, options) => {
   //   2. its state (offset, collapsed) -> the slice in view
   //   3. the viewport itself (drawViewport: a Client, or plain rows)
   on('ui.render', { component: 'Pane', requestId: DEMO_PANE }, async ($, e) => {
+    paneOffsets[e.requestId] = e.props.scroll.offset // where this draw's window starts (wheelScrollsViewport)
     const elements = $.ui.resolve(e)
     const { Box, Text } = elements
     const entry = await laidOut(DEMO_KEY, 'demo', e.props.bodyColumns, DEMO_HEIGHT, () => DEMO_DOCUMENT) // 1
@@ -801,6 +803,7 @@ export const register: Register = (on, options) => {
   //      prints); open state in `expanded`, keyed "turn/<turnId>"; an open
   //      turn with a stored window has a button that shows it in Window
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    paneOffsets[e.requestId] = e.props.scroll.offset // where this draw's window starts (wheelScrollsViewport)
     const elements = $.ui.resolve(e)
     const { Box, Text, Button, Link } = elements
     const snap = await read($, snapshot)

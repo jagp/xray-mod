@@ -20,8 +20,9 @@ const BREAKDOWN = {
   ],
   mcpTools: [], memoryFiles: [], agents: [],
 }
-export const paneProps = (bodyColumns: number) =>
-  ({ title: 'Context', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} }) as const
+// `offset`: the pane already scrolled that many rows down.
+export const paneProps = (bodyColumns: number, offset = 0) =>
+  ({ title: 'Context', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset, bodyRows: 60 }, view: {} }) as const
 
 export const settle = async () => {
   for (let turn = 0; turn < 200; turn += 1) await Promise.resolve()
@@ -88,12 +89,12 @@ export const stepViewKit = async ($: Engine, on: On) => {
     let next = await stream.next()
     while (!next.done) next = await stream.next()
   }
-  const mount = (surface: 'terminal' | 'desktop' | 'mobile', columns = 100) =>
-    $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: paneProps(columns) })
-  // A person's wheel tick at a pane row (the pane itself unscrolled).
-  const scrollAt = (row: number, by: number) =>
+  const mount = (surface: 'terminal' | 'desktop' | 'mobile', columns = 100, offset = 0) =>
+    $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: paneProps(columns, offset) })
+  // A person's wheel tick at a visible pane row, the pane scrolled `offset`.
+  const scrollAt = (row: number, by: number, offset = 0) =>
     $.ui.scroll({
-      component: 'Pane', requestId: PANE, offset: 0, by, bodyRows: 40, contentRows: 60,
+      component: 'Pane', requestId: PANE, offset, by, bodyRows: 40, contentRows: 60,
       origin: { kind: 'person' }, pointer: { column: 10, row },
     })
 
