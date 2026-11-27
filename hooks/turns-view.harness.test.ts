@@ -1,0 +1,97 @@
+import { expect, test } from 'claude-code/testing'
+
+import { PANE } from './register'
+
+// T5b check, end to end through the engine's test kit: after one main-loop
+// turn, the pane's Turns tab lists it, and pressing its title opens the
+// turn's step table (register.tsx, the 'Pane' ui.render hook; ledger.ts lines).
+
+const BREAKDOWN = {
+  model: 'test-model',
+  totalTokens: 53_000,
+  rawMaxTokens: 200_000,
+  percentage: 27,
+  categories: [
+    { name: 'System prompt', kind: 'used', color: 'x', tokens: 3_000 },
+    { name: 'Messages', kind: 'used', color: 'x', tokens: 50_000 },
+  ],
+  mcpTools: [],
+  memoryFiles: [],
+  agents: [],
+}
+
+const PANE_PROPS = {
+  title: 'Context',
+  isFocused: true,
+  bodyColumns: 100,
+  placement: 'dock',
+  scroll: { offset: 0, bodyRows: 40 },
+  view: {},
+} as const
+
+// Every Text and Button label drawn in the pane, one string.
+const drawnText = async (ui: { findAll: (query: { type: string }) => Promise<{ text?: string }[]> }) =>
+  [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))]
+    .map(one => one.text ?? '')
+    .join('\n')
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`T5b Turns tab on ${surface}: the turn is listed, and opens to its steps`, async ($, on) => {
+    // The engine beneath: a ticking clock, a measured window, one-step model.
+    let now = 0
+    on('clock.now', () => ({ value: (now += 1_000) }))
+    on('command.register', () => ({ value: { command: 'xrm' } }))
+    on('ui.open', () => ({ value: { isPlaced: true } }))
+    on('session.usage', () => ({
+      value: { context: { window: 200_000, tokens: 53_000, percent: 27, breakdown: BREAKDOWN } } as never,
+    }))
+    on('turn.start', (_, e) => ({ turnId: e.turnId }))
+    on('turn.complete', () => ({ text: '' }))
+    on('turn.step', async function* (_, e) {
+      return {
+        turnId: e.turnId,
+        index: e.index,
+        answer: 'done',
+        toolUses: [{ name: 'Read', input: {}, model: 'test-model' }],
+        stopReason: 'end_turn' as never,
+        usage: { input_tokens: 7, cache_creation_input_tokens: 800, cache_read_input_tokens: 40_000, output_tokens: 90, model: 'test-model' },
+      }
+    })
+
+    // One turn of one step, read to its end as the engine does.
+    await $.turn.start({ text: 'read the plan', turnId: 't1' })
+    const stream = $.turn.step({ turnId: 't1', index: 0, model: 'test-model', messageCount: 2 })
+    let step = await stream.next()
+    while (!step.done) step = await stream.next()
+    await $.turn.complete({ turnId: 't1', answer: 'done', durationMs: 2_500, isAborted: false, reason: 'answer' })
+
+    // Open the pane; its measure is queued, so let the queue settle
+    // (pane.harness.test.ts explains the microtask turns).
+    await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
+    for (let turn = 0; turn < 50; turn += 1) await Promise.resolve()
+    const ui = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: PANE_PROPS })
+
+    // The Window tab is the default; the Turns tab counts one turn.
+    expect(await drawnText(ui)).toContain('sum 53.0k of 53.0k used')
+    expect(await drawnText(ui)).toContain('Turns (1)')
+
+    // Switch tabs: the turn's title shows, its steps don't yet.
+    await ui.press({ key: 'tab-turns' })
+    const listed = await drawnText(ui)
+    expect(listed).toContain('▸ 2.5s · answer · read the plan')
+    expect(listed).not.toContain('sum 53.0k')
+    expect(listed).not.toContain('uncached')
+
+    // Open the turn: the step table, the step's line, the total.
+    await ui.press({ key: 'turn/t1' })
+    const opened = await drawnText(ui)
+    expect(opened).toContain('▾ 2.5s · answer · read the plan')
+    expect(opened).toMatch(/0\s+7\s+800\s+40\.0k\s+90\s+\+0\s+1\.0s\s+Read/)
+    expect(opened).toMatch(/total\s+7\s+800\s+40\.0k\s+90/)
+
+    // And back to the Window tab.
+    await ui.press({ key: 'tab-window' })
+    expect(await drawnText(ui)).toContain('sum 53.0k of 53.0k used')
+    await ui.unmount()
+  })
+}
