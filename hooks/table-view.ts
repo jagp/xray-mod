@@ -47,7 +47,7 @@ export const fitLabelWidth = (columns: number): number =>
 //   2. under an open group, its items (largest first, as buildTable sorted them),
 //      cut to `childLimit` (the command shows a top 3; the pane shows all)
 //   3. memory-file items show the tail of their path and keep the full path
-//      as their source (not a snapshot's folded "… N more" row)
+//      as their source (not a snapshot's folded "â€¦ N more" row)
 //   4. a long open list (over CLOSE_ROW_AFTER items) ends with a closing row
 export const visibleRows = (
   table: Table,
@@ -61,7 +61,7 @@ export const visibleRows = (
 
     const isMemory = group.key === 'memory'
     const items = group.children.slice(0, childLimit).map(child => {
-      const isFile = isMemory && !child.isRest // a snapshot's "… N more" row is no file
+      const isFile = isMemory && !child.isRest // a snapshot's "â€¦ N more" row is no file
       return {
         ...toRow(child, 'item', group.key, isFile ? pathTail(child.label) : child.label, false), // 2
         ...(isFile ? { source: child.label } : {}), //                              3
