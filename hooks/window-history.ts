@@ -1,14 +1,17 @@
 // window-history.ts: turn snapshots (T5c). The two-column table as it stood
-// at the end of each recent main-loop turn, so the pane can scrub back to it.
+// for each recent main-loop turn (its end, or so far while it runs), so the
+// pane can scrub back to it.
 //
 // What is stored is the BUILT table (contributions.ts#buildTable's output),
 // not its inputs: the attribution tally keeps growing, so rebuilding a past
 // turn from today's tally would show today's numbers.
 //
 // The flow, driven by register.tsx:
-//   1. the after-turn count builds the table (register.tsx#measure, from the
-//      session.measure hook); no other count (mid-turn, compaction, opening
-//      the pane, the count toggle) files a window
+//   1. a count the session.measure hook queued builds the table
+//      (register.tsx#measure): after each turn, or mid-turn when a tick
+//      moved the context (the turn so far, replaced at its end); no other
+//      count (each step, compaction, opening the pane, the count toggle)
+//      files a window
 //   2. captureWindow folds it into a compact WindowSnapshot for that turn
 //   3. recordWindow files it, replacing that turn's earlier one, unless the
 //      turn was sealed: a main-loop compaction seals every completed turn
@@ -127,8 +130,11 @@ export const recordWindow = (
 }
 
 // Seal the windows of these (completed) turns: no later count replaces them.
-export const sealWindows = (list: readonly WindowSnapshot[], turnIds: readonly string[]): WindowSnapshot[] =>
-  list.map(one => (turnIds.includes(one.turnId) ? { ...one, isSealed: true } : one))
+// The same list when none needs sealing, so nothing is written.
+export const sealWindows = (list: WindowSnapshot[], turnIds: readonly string[]): WindowSnapshot[] =>
+  list.some(one => !one.isSealed && turnIds.includes(one.turnId))
+    ? list.map(one => (turnIds.includes(one.turnId) ? { ...one, isSealed: true } : one))
+    : list
 
 // The scrub position after one press:
 //   - older from live: the newest snapshot; older again: the one before it,

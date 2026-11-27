@@ -73,6 +73,8 @@ test("a later count replaces a turn's window, unless a compaction sealed it", ()
   const sealed = sealWindows(recordWindow(again, snap('t2', { total: 5 }), ids), ['t1'])
   const after = recordWindow(recordWindow(sealed, snap('t1', { total: 3 }), ids), snap('t2', { total: 6 }), ids)
   expect(after.map(one => [one.turnId, one.total, one.isSealed])).toEqual([['t1', 2, true], ['t2', 6, false]])
+  // Sealing again changes nothing: the same list comes back.
+  expect(sealWindows(sealed, ['t1'])).toBe(sealed)
 })
 
 test('snapshots follow the ledger: dropped turns go, at most TURN_CAP stay', () => {
@@ -141,7 +143,7 @@ test('twenty turns of a crowded window stay under 300 KB of state', () => {
     ],
     skills: { skillFrontmatter: Array.from({ length: 200 }, (_, index) => ({ name: long('skill', index), tokens: 100 })) },
     mcpTools: Array.from({ length: 40 }, (_, index) => ({ serverName: long('server', index), tokens: 500, isLoaded: true })),
-    memoryFiles: Array.from({ length: 40 }, (_, index) => ({ path: `C:\Users\me\${long('dir', index)}\CLAUDE.md`, tokens: 300 })),
+    memoryFiles: Array.from({ length: 40 }, (_, index) => ({ path: `C:/Users/me/${long('dir', index)}/CLAUDE.md`, tokens: 300 })),
     agents: Array.from({ length: 60 }, (_, index) => ({ agentType: long('agent', index), tokens: 50 })),
   }
   const tally = Object.fromEntries(
@@ -150,5 +152,11 @@ test('twenty turns of a crowded window stay under 300 KB of state', () => {
   const ids = Array.from({ length: TURN_CAP }, (_, index) => `t${index}`)
   let list: WindowSnapshot[] = []
   for (const id of ids) list = recordWindow(list, captureWindow(buildTable(crowded, tally), { ...META, turnId: id }), ids)
+  // Every group really is full: the cap's items plus a folded row.
+  for (const group of ['skill', 'mcp', 'memory', 'agent', 'tool']) {
+    const node = list[0]?.groups.find(one => one.key === group)
+    expect(node?.items).toHaveLength(WINDOW_ITEM_CAP)
+    expect(node?.rest?.count).toBeGreaterThan(0)
+  }
   expect(JSON.stringify(list).length).toBeLessThan(300_000)
 })
