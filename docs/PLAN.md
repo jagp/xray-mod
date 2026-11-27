@@ -130,7 +130,7 @@ evidence, at the owner's call to move forward:
   `◂ older` / `newer ▸` / `live` (state key `scrub`), and an open turn in
   Turns has `window at this turn`. A past turn draws its own header, badges
   and table under a label led by `past` (`past · running` while the ledger
-  has it unfinished).
+  has it unfinished); the Turns tab's header always shows the live window.
   Deviations: items are capped at 20 per group, the rest folded into one
   `… N more` row (sums kept); a test holds 20 crowded turns under 300 KB.
   Deferred rows and the shift log are live only. Only the after-turn count
@@ -138,7 +138,11 @@ evidence, at the owner's call to move forward:
   turns, so a later count can't refile one as compacted.
   Known gaps: an after-turn count that lands after the next turn starts
   (a queued prompt) files under the new turn, leaving the old one without
-  a window. Event ordering was proved in the test kit only; not live-checked.
+  a window. If a compaction itself raises a context `session.measure`
+  before the mod's compaction hook resumes, the newest turn is refiled as
+  compacted before it is sealed (the engine types don't say whether it
+  does). Event ordering was proved in the test kit only; not live-checked
+  (carry to Checkpoint B).
 
 **Checkpoint B:** table matches /context; toggle visible; turn ledger agrees
 with per-step usage; human review.
