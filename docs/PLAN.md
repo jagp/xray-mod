@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T5 done; T5a (turn ledger) next.
+Status: T0–T5a done; T5b (Turns view) next.
 
 ## Overview
 
@@ -105,8 +105,16 @@ evidence, at the owner's call to move forward:
   memory-file names link to the file (`claudectl://open`, terminal only).
 
 ### Phase 2b: Per-turn
-- [ ] **T5a · Turn ledger** (S–M). Per turn and per step: usage (uncached /
+- [x] **T5a · Turn ledger** (S–M). Per turn and per step: usage (uncached /
   write / read / out), contribution delta, tools, duration. Capped at N turns.
+  Done: `hooks/ledger.ts` (pure) fed by `turn.start` / `turn.step` /
+  `turn.complete`; state key `turns`, capped at 20; `/xray-mod-turns`
+  prints the last 5. A step's "added" is the tally's growth to the next
+  step's start (or the turn's end), so it counts the tool results it set
+  off. Main loop only: subagent steps stay in the shift log.
+  Live check 2026-11-27 (owner): a 6-step turn's last step added +170 (the
+  final answer counted) and its input (413.8k) agreed with /context. The
+  same turn showed a cold cache after a resume: step 0 wrote 379k.
 - [ ] **T5b · Turns view** (M). Window · Turns tabs, turn list, step table,
   drill-down into viewports.
 - [ ] **T5c · Turn snapshots + scrub** (M). Compact per-turn snapshot of the
