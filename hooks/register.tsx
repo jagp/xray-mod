@@ -543,10 +543,12 @@ export const register: Register = (on, options) => {
   // Every row on its way into the transcript: let it be stored, then classify
   // it. Observe only; a failure here must never cost the session a row.
   // The uuid is the stored row's, as the engine answered it: the one
-  // $.session.messages({ after }) anchors on.
+  // $.session.messages({ after }) anchors on. Another loop's row (a
+  // subagent's, a fork's: agentId set) is no anchor: the main transcript,
+  // which a step's viewport reads, doesn't list it.
   on('session.append', async ($, e, next) => {
     const stored = await next(e)
-    await recordRow($, toRow(e), stored.uuid)
+    await recordRow($, toRow(e), e.agentId ? undefined : stored.uuid)
 
     return stored
   }).catch(($, e, next) => next(e))

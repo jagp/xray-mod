@@ -1,103 +1,24 @@
 import { expect, test } from 'claude-code/testing'
-import type { SessionMessage } from 'claude-code'
 
-import { PANE } from './register'
+import { SUMMARY, readThenAnswer, settle, stepViewKit } from './step-view.kit'
 
 // T6 check, end to end through the engine's test kit: in the Turns tab, a
 // step line opens a viewport on that step's own rows (register.tsx#readStep,
 // step-content.ts), read between the anchors the ledger kept; the wheel over
-// it scrolls it; a step whose rows are gone says so.
-//
-// The kit stands in for the transcript: its session.append stores each row
-// under the uuid given, and session.messages({ after }) answers the rows after one,
-// or { deny } for a uuid it no longer holds. (The real engine's anchoring,
-// "listed or not", can only be checked live.)
+// it scrolls it; a step whose rows are gone says so. step-view.kit.ts stands
+// in for the engine and the transcript.
 
-const BREAKDOWN = {
-  model: 'test-model', totalTokens: 53_000, rawMaxTokens: 200_000, percentage: 27,
-  categories: [
-    { name: 'System prompt', kind: 'used', color: 'x', tokens: 3_000 },
-    { name: 'Messages', kind: 'used', color: 'x', tokens: 50_000 },
-  ],
-  mcpTools: [], memoryFiles: [], agents: [],
-}
-const props = (bodyColumns: number) =>
-  ({ title: 'Context', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} }) as const
-
-const settle = async () => {
-  for (let turn = 0; turn < 200; turn += 1) await Promise.resolve()
-}
-
-// The result the Read returns: 20 lines, more than the viewport's 12 rows.
-const READ_TEXT = Array.from({ length: 20 }, (_, index) => `plan line ${index + 1}`).join('\n')
+// Pane rows under the fixture (readThenAnswer) with turn t1 open: 4 head
+// rows, the turn's title (4), the step head (5), step 0 (6), step 1 (7).
+// Step 0 open: its viewport's title is row 7, its body starts at row 8.
+const STEP0_BODY = 8
 
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`T6 step drill-down on ${surface}: a step opens to its own rows`, async ($, on) => {
-    let now = 0
-    on('clock.now', () => ({ value: (now += 1_000) }))
-    on('command.register', () => ({ value: { command: 'xrm' } }))
-    on('ui.open', () => ({ value: { isPlaced: true } }))
-    on('session.usage', () => ({ value: { context: { window: 200_000, tokens: 53_000, percent: 27, breakdown: BREAKDOWN } } as never }))
-    on('turn.start', (_, e) => ({ turnId: e.turnId }))
-    on('turn.complete', () => ({ text: '' }))
-    on('turn.step', async function* (_, e) {
-      return {
-        turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as never,
-        usage: { input_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1, model: 'test-model' },
-      }
-    })
+    const kit = await stepViewKit($, on)
+    await readThenAnswer(kit, $)
 
-    // The transcript: each stored row, with what messages() reads of it.
-    const rows: SessionMessage[] = []
-    let isCompacted = false
-    on('session.messages', (_, e) => {
-      const after = (e as { after?: string }).after
-      const index = rows.findIndex(one => one.uuid === after)
-      if (isCompacted || index === -1) return { value: { deny: `no row ${after}` } } as never
-
-      return { value: rows.slice(index + 1) } as never
-    })
-    // Store a row: through the plugin's session.append hook, then into `rows`.
-    let uuid = 0
-    const store = async (fields: Record<string, unknown>, read: Omit<SessionMessage, 'uuid'>) => {
-      const id = `row-${(uuid += 1)}`
-      await $.session.append({ uuid: id, ...fields } as Parameters<typeof $.session.append>[0])
-      rows.push({ ...read, uuid: id })
-    }
-    const step = async (turnId: string, index: number) => {
-      const stream = $.turn.step({ turnId, index, model: 'test-model', messageCount: rows.length })
-      let next = await stream.next()
-      while (!next.done) next = await stream.next()
-    }
-
-    // One turn, two steps:
-    //   step 0: the model calls Read; its result comes back
-    //   step 1: the model answers
-    await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
-    await settle()
-    await $.turn.start({ text: 'read the plan', turnId: 't1' })
-    await store(
-      { door: 'prompt', origin: { kind: 'person' }, message: { type: 'user', role: 'user', content: [{ type: 'text', text: 'read the plan' }] } },
-      { role: 'user', text: 'read the plan', toolUses: [] },
-    )
-    await step('t1', 0)
-    await store(
-      { door: 'response', origin: { kind: 'model', model: 'm' }, message: { type: 'assistant', role: 'assistant', content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: 'docs/PLAN.md' } }] } },
-      { role: 'assistant', text: '', toolUses: [{ tool_use_id: 'r1', tool: 'Read', input: { file_path: 'docs/PLAN.md' }, text: READ_TEXT }] },
-    )
-    await store(
-      { door: 'tool-result', origin: { kind: 'tool', tool: 'Read' }, message: { type: 'user', role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r1', content: READ_TEXT }] } },
-      { role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: 'r1', text: READ_TEXT } as never] },
-    )
-    await step('t1', 1)
-    await store(
-      { door: 'response', origin: { kind: 'model', model: 'm' }, message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'The plan has **20** lines.' }] } },
-      { role: 'assistant', text: 'The plan has **20** lines.', toolUses: [] },
-    )
-    await $.turn.complete({ turnId: 't1', answer: 'done', durationMs: 2_000, isAborted: false, reason: 'answer' })
-    await settle()
-
-    const ui = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: props(100) })
+    const ui = await kit.mount(surface)
     const viewport = async () => JSON.stringify(await ui.drawn({ in: 'step' }))
     await ui.press({ key: 'tab-turns' })
     await ui.press({ key: 'turn/t1' })
@@ -113,17 +34,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const total = /1–12\/(\d+)/.exec(first)?.[1]
     expect(Number(total)).toBeGreaterThan(12)
 
-    // The wheel over its body scrolls it (rows: 4 head + title, step head,
-    // step 0, the viewport's title: its body starts at tree row 8).
-    await $.ui.scroll({
-      component: 'Pane', requestId: PANE, offset: 0, by: 3, bodyRows: 40, contentRows: 60,
-      origin: { kind: 'person' }, pointer: { column: 10, row: 9 },
-    })
+    // The wheel over its body scrolls it.
+    await kit.scrollAt(STEP0_BODY + 1, 3)
     expect(await viewport()).toContain(`4–15/${total}`)
 
     // Step 1 instead: just the answer, as markdown; a two-row document
     // ("response" and the answer) takes two body rows plus its title, not
-    // the viewport's full twelve.
+    // the viewport's full twelve. It opens at its own top.
     await ui.press({ key: 'turn/t1/1' })
     expect((await ui.findAll({ type: 'Client' }))[0]?.props?.height).toBe(3)
     const second = await viewport()
@@ -135,13 +52,91 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'turn/t1/1' })
     expect(await ui.findAll({ type: 'Client' })).toHaveLength(0)
     await ui.unmount()
-
-    // After a compaction the rows are gone: the step says so. A new mount
-    // reads afresh (the cache's id is the same, so drop it by width).
-    isCompacted = true
-    const later = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: props(90) })
-    await later.press({ key: 'turn/t1/0' })
-    expect(JSON.stringify(await later.drawn({ in: 'step' }))).toContain('No longer in the transcript')
-    await later.unmount()
   })
 }
+
+test('a step opened after another starts at its own top, not where the last one was left', async ($, on) => {
+  const kit = await stepViewKit($, on)
+  await readThenAnswer(kit, $)
+  const ui = await kit.mount('terminal')
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'turn/t1' })
+  await ui.press({ key: 'turn/t1/0' })
+  await kit.scrollAt(STEP0_BODY + 1, 3) // step 0 scrolled to 4–15
+  await ui.press({ key: 'turn/t1/1' })
+  await ui.press({ key: 'turn/t1/0' })
+  expect(JSON.stringify(await ui.drawn({ in: 'step' }))).toContain('1–12/')
+  await ui.unmount()
+})
+
+test("the wheel under a short step's rows scrolls the pane, not the viewport", async ($, on) => {
+  const kit = await stepViewKit($, on)
+  await readThenAnswer(kit, $)
+  const ui = await kit.mount('terminal')
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'turn/t1' })
+  await ui.press({ key: 'turn/t1/1' }) // step 1: title at row 8, body rows 9-10
+  // Row 15: inside the viewport's full twelve, but past its two rows.
+  expect(await kit.scrollAt(15, 3)).not.toEqual({})
+  await ui.unmount()
+})
+
+test("another loop's row between steps doesn't become a step's anchor", async ($, on) => {
+  const kit = await stepViewKit($, on)
+  // A background agent's row lands after step 0's rows, before step 1.
+  await readThenAnswer(kit, $, () =>
+    kit.store({ agentId: 'agent-1', door: 'response', origin: { kind: 'model', model: 'm' }, message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'agent work' }] } }),
+  )
+  const ui = await kit.mount('terminal')
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'turn/t1' })
+  await ui.press({ key: 'turn/t1/0' })
+  const drawn = JSON.stringify(await ui.drawn({ in: 'step' }))
+  expect(drawn).toContain('Read · input')
+  expect(drawn).not.toContain('No longer in the transcript')
+  await ui.unmount()
+})
+
+test('after a compaction an open step reads afresh and says its rows are gone', async ($, on) => {
+  const kit = await stepViewKit($, on)
+  await readThenAnswer(kit, $)
+  const ui = await kit.mount('terminal')
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'turn/t1' })
+  await ui.press({ key: 'turn/t1/0' })
+  expect(JSON.stringify(await ui.drawn({ in: 'step' }))).toContain('Read · input')
+  await ui.unmount()
+
+  // Same width as before, so only the compaction can drop the cached rows.
+  kit.compact()
+  await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+  await settle()
+  const later = await kit.mount('terminal') // step 0 is still the open one
+  expect(JSON.stringify(await later.drawn({ in: 'step' }))).toContain('No longer in the transcript')
+  await later.unmount()
+})
+
+test("a turn that never completed ends at the next turn's first step", async ($, on) => {
+  const kit = await stepViewKit($, on)
+  // Turn t1: its prompt and one step's answer, then no turn.complete (a
+  // killed session, a reload). Turn t2 follows in full.
+  await $.turn.start({ text: 'first', turnId: 't1' })
+  await kit.store({ door: 'prompt', origin: { kind: 'person' }, message: { type: 'user', role: 'user', content: [{ type: 'text', text: 'first' }] } }, { role: 'user', text: 'first', toolUses: [] })
+  await kit.step('t1', 0)
+  await kit.store({ door: 'response', origin: { kind: 'model', model: 'm' }, message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'answer one' }] } }, { role: 'assistant', text: 'answer one', toolUses: [] })
+  await $.turn.start({ text: 'second', turnId: 't2' })
+  await kit.store({ door: 'prompt', origin: { kind: 'person' }, message: { type: 'user', role: 'user', content: [{ type: 'text', text: 'second' }] } }, { role: 'user', text: 'second', toolUses: [] })
+  await kit.step('t2', 0)
+  await kit.store({ door: 'response', origin: { kind: 'model', model: 'm' }, message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'answer two' }] } }, { role: 'assistant', text: 'answer two', toolUses: [] })
+  await $.turn.complete({ turnId: 't2', answer: 'done', durationMs: 1_000, isAborted: false, reason: 'answer' })
+  await settle()
+
+  const ui = await kit.mount('terminal')
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'turn/t1' })
+  await ui.press({ key: 'turn/t1/0' })
+  const drawn = JSON.stringify(await ui.drawn({ in: 'step' }))
+  expect(drawn).toContain('answer one')
+  expect(drawn).not.toContain('answer two')
+  await ui.unmount()
+})
