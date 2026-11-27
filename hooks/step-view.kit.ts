@@ -89,7 +89,9 @@ export const stepViewKit = async ($: Engine, on: On) => {
     let next = await stream.next()
     while (!next.done) next = await stream.next()
   }
-  const mount = (surface: 'terminal' | 'desktop' | 'mobile', columns = 100, offset = 0) =>
+  // Generic in the surface, so a terminal mount keeps the Client-only acts
+  // (resize) a mobile one lacks.
+  const mount = <Surface extends 'terminal' | 'desktop' | 'mobile'>(surface: Surface, columns = 100, offset = 0) =>
     $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: paneProps(columns, offset) })
   // A person's wheel tick at a visible pane row, the pane scrolled `offset`.
   const scrollAt = (row: number, by: number, offset = 0) =>

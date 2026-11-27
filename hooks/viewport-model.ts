@@ -20,7 +20,7 @@ export type Intent =
   | { type: 'scroll'; by: number } // move the window by N lines (negative = up)
   | { type: 'copy' } //               put the FULL text on the clipboard
   | { type: 'toggle' } //             collapse <-> expand in place
-// (Pop-out, a pane of its own, returns with T7.)
+  | { type: 'popout' } //             open the whole document in a pane of its own (T7)
 
 // What the hooks hand the Client on each draw: only the visible slice,
 // which keeps props far below the 100k-character Client props cap.
@@ -46,7 +46,7 @@ export const clampOffset = (offset: number, total: number, height: number): numb
 // Apply one Intent to a viewport's state, returning the new state:
 //   - scroll: shift the offset, then clamp it to the text
 //   - toggle: flip collapsed
-//   - copy: no state change (the hooks act on it directly)
+//   - copy, popout: no state change (the hooks act on them directly)
 export const apply = (
   state: ViewportState,
   intent: Intent,
@@ -88,9 +88,9 @@ type Hit = { from: number; to: number; intent: Intent }
 //   2. wider than `columns`: the title is cut first (ledger.ts#fitLine), and
 //      when fewer than MIN_TITLE columns would be left for it the range goes
 //      too, so the controls fit on the row the clicks are tested on (down to
-//      14 columns: the marker and the controls alone)
+//      21 columns: the marker and the controls alone)
 //   3. append each control label, recording [from, to) columns as we go
-// Example: "▾ transcript  1–12/500  [−] [copy]"
+// Example: "▾ transcript  1–12/500  [−] [open] [copy]"
 const MIN_TITLE = 8
 export const titleBar = (
   title: string,
@@ -101,10 +101,11 @@ export const titleBar = (
   columns = Infinity,
 ): { text: string; hits: Hit[] } => {
   const controls: [string, Intent][] = [
-    [collapsed ? '[+]' : '[−]', { type: 'toggle' }],
+    [collapsed ? '[+]' : '[−]', { type: 'toggle' }], // first: the fallback's title ends where it starts
+    ['[open]', { type: 'popout' }],
     ['[copy]', { type: 'copy' }],
   ]
-  const controlsWidth = controls.reduce((sum, [label]) => sum + 1 + label.length, 0) // " [−] [copy]"
+  const controlsWidth = controls.reduce((sum, [label]) => sum + 1 + label.length, 0) // " [−] [open] [copy]"
   const range = total === 0 ? 'empty' : `${startLine + 1}–${startLine + shown}/${total}`
   const marker = `${collapsed ? '▸' : '▾'} `
   const withRange = columns - marker.length - `  ${range} `.length - controlsWidth //       2

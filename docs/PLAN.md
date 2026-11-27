@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T6 done; Checkpoint B (human review) pending; T7 next.
+Status: T0–T7 done; Checkpoint B (human review) pending; T8 next.
 
 ## Overview
 
@@ -185,8 +185,29 @@ with per-step usage; human review.
   not width-fitted (its Button's frame can't be measured), so at very
   narrow widths the wheel's row count can be off by one; the `ui.fault`
   path is untested (the test kit can't raise one). Not live-checked.
-- [ ] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
+- [x] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
   Escape closes.
+  Done: an `[open]` title control (`popout` intent; ASCII, since `⤢`
+  draws as `↙` here) and an `open` fallback button keep the viewport's
+  document and open pane `xray-mod-view` with `focus` and `closeOnEscape`.
+  The pane lays the document out at its own width as plain rows, so the
+  pane scrolls it, within an 80k-character / 2000-row budget, each row
+  costed at 80 (measured near 32 once false style props are left out; the
+  engine refuses a tree past 100,000 serialized characters); the rest are
+  in the pane's own copy. Evaluated over 3 rounds (Fable): SHIP. It draws its own close and copy buttons: by the docs a
+  focus request is refused while the person holds the main pane (the
+  [open] click), so Escape may first hand the keys back, and closes the
+  pop-out only at an idle, empty prompt. One pop-out at a time: another
+  replaces it (the `popout` atom redraws an open pane); a pane the
+  surface won't place toasts its reason; a close drops the document
+  (module memory: the count button closes the pop-out before it reloads
+  the module; any other reload leaves it saying "Nothing popped out").
+  The title bar's narrowest fit is now 21 columns.
+  Not checkable in the test kit (needs a live look): Escape and the close
+  mark closing it (the person's ui.close), whether a click relayed through
+  the Client counts as the person's ask (placement under 144 columns),
+  whether the focus request is refused, and what the main pane does while
+  the pop-out shows.
 - [ ] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
   (default `os`), title-bar link. Started early: `display.ts#sourceHref`
   builds the tui-dashboard's `claudectl://open/...` address (else `file://`)

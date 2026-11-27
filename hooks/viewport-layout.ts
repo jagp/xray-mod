@@ -122,6 +122,28 @@ export const layout = (document: ViewDocument, width: number): Layout => {
 export const documentText = (document: ViewDocument): string =>
   document.sections.map(section => [section.heading, section.body].filter(part => part !== undefined).join('\n')).join('\n\n')
 
+// The leading rows that fit a budget: at most `rows` of them, and together
+// at most `chars` characters, each row counted as its drawn text plus
+// `rowCost` (what one Text row adds to a serialized tree: its type, key and
+// style props). A pane that draws a whole document keeps inside the
+// engine's tree bounds this way (register.tsx, the pop-out).
+export const withinBudget = (
+  rows: readonly LineRow[],
+  gutterWidth: number,
+  budget: { chars: number; rows: number; rowCost: number },
+): LineRow[] => {
+  let spent = 0
+  let count = 0
+  while (count < rows.length && count < budget.rows) {
+    const cost = rowText(rows[count]!, gutterWidth).length + budget.rowCost
+    if (spent + cost > budget.chars) break
+    spent += cost
+    count += 1
+  }
+
+  return rows.slice(0, count)
+}
+
 // One row as the Client draws it: the gutter right-aligned and " │ " when
 // the layout has a gutter, then the text.
 export const rowText = (row: LineRow, gutterWidth: number): string =>

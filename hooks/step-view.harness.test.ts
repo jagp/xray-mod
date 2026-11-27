@@ -65,7 +65,7 @@ test("a narrow pane's step viewport keeps its title controls on one row", async 
   await ui.resize({ columns: 30, rows: 13, in: 'step' }) // the surface lays its region out
   const drawn = (await ui.drawn({ in: 'step' })) as { children: { children: string[] }[] }
   const title = drawn.children[0]?.children[0] ?? ''
-  expect(title.endsWith('[−] [copy]')).toBe(true)
+  expect(title.endsWith('[−] [open] [copy]')).toBe(true)
   expect(title.length).toBeLessThanOrEqual(30)
   await ui.unmount()
 })

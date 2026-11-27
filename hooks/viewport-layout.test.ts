@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { documentText, layout, rowText, wrap } from './viewport-layout'
+import { documentText, layout, rowText, withinBudget, wrap } from './viewport-layout'
 
 test('wrap breaks at words, splits a too-long word, keeps an empty line', () => {
   expect(wrap('the quick brown fox', 9)).toEqual(['the quick', 'brown fox'])
@@ -68,4 +68,13 @@ test('an unmeasured width (0) lays out at 80 columns', () => {
 test('the copy text is the document as written, not as laid out', () => {
   const document = { title: 't', sections: [{ heading: 'h', mode: 'text' as const, body: 'a long line' }, { mode: 'code' as const, body: 'x' }] }
   expect(documentText(document)).toBe('h\na long line\n\nx')
+})
+
+test('a budget keeps the leading rows whose text, plus a cost per row, fits', () => {
+  const rows = Array.from({ length: 10 }, (_, index) => ({ gutter: String(index + 1), text: 'x'.repeat(8) }))
+  // Each row costs its drawn text (gutter, " │ ", text) plus the row cost.
+  const each = rowText(rows[0]!, 1).length + 4
+  expect(withinBudget(rows, 1, { chars: each * 3, rows: 100, rowCost: 4 })).toHaveLength(3)
+  expect(withinBudget(rows, 1, { chars: 1_000_000, rows: 5, rowCost: 4 })).toHaveLength(5) // the row cap
+  expect(withinBudget(rows, 1, { chars: 1_000_000, rows: 100, rowCost: 4 })).toHaveLength(10) // all fit
 })
