@@ -5,7 +5,8 @@
 // width it was last drawn at (viewport-layout.ts#layout). The cache spares
 // a redraw, and every scroll tick, from building the document again: a step
 // viewport's document is read out of the transcript. A different document
-// (its `id`) or width lays it out afresh.
+// (its `id`) or width lays it out afresh; so does a compaction, which drops
+// the step viewport's entry (forgetViewport, from register.tsx).
 //
 // The cache is module memory: a reload empties it, and the next draw fills
 // it again. A Client intent for a key not in it is not ours (or not drawn
