@@ -12,7 +12,7 @@ import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
 import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
-import { layout, rowText } from './viewport-layout'
+import { documentText, layout, rowText, withinBudget } from './viewport-layout'
 import type { LineRow, ViewDocument } from './viewport-layout'
 import { INITIAL, isOverViewport, titleBar } from './viewport-model'
 import { captureWindow, recordWindow, scrubbed, scrubLabel, sealWindows, stepScrub, windowTable } from './window-history'
@@ -96,10 +96,14 @@ const copyViewport = async ($: EngineInterface, key: string, surface: Surface) =
 // whole document in a pane of its own, which scrolls natively; Escape, or
 // the pane's own close, closes it. One pop-out at a time: another replaces it.
 export const POP_PANE = 'xray-mod-view'
-// The most rows the pop-out draws: the engine refuses a tree past its
-// limits (unstated), and a large tool result lays out to thousands of rows.
-// The rest are a [copy] away.
-const POP_ROWS = 2000
+// What the pop-out draws at most. Every tree keeps the engine's bounds
+// (20,000 nodes, 32 deep, 100,000 characters serialized, the
+// plugin-authoring reference) or is refused, and a large tool result lays
+// out to thousands of rows. So the rows stop at a character budget under
+// that bound, each row also costing what its Text adds serialized (type,
+// key, style props), and at a row count well under the node bound. The rest
+// are in the pane's own copy (viewport-layout.ts#withinBudget).
+const POP_BUDGET = { chars: 80_000, rows: 2_000, rowCost: 60 }
 // The document popped out, kept at press time (a step's cached document is
 // dropped when another step is picked). Module memory: a reload empties it,
 // and the pane then says so.
@@ -473,11 +477,13 @@ const enqueue = (
 //      badge change at once instead of at the next turn
 //   2. then write the setting through the engine's config row (the same one
 //      /config shows, the single source of truth); the write reloads this
-//      module and register() reads the new mode
+//      module and register() reads the new mode, so an open pop-out, whose
+//      document is module memory, is closed first rather than left blank
 // Measuring first matters: after the reload this module's queue starts over.
 const setCountMode = async ($: EngineInterface, mode: CountMode) => {
   enqueue($, detailOf(mode), `count mode → ${mode}`, { isForced: true }) //     1
   await queue
+  if (popped) await $.ui.close({ id: POP_PANE }) // a document held: the pop-out is up
   await $.config.set({ key: 'xray-mod.countMode', value: mode }) //            2
 }
 
@@ -614,26 +620,51 @@ export const register: Register = (on, options) => {
   // The pop-out pane (T7): the popped document laid out at this pane's own
   // width, every row a plain Text (no Client: the pane scrolls itself), up
   // to POP_ROWS. Reading `popout` redraws it at each pop-out.
+  //   1. its own close and copy first: the keyboard may stay with the
+  //      main pane the [open] click was in (a focus the person holds is
+  //      refused), so Escape is not the only way out
+  //   2. the rows within POP_BUDGET, and a line for the rest
   on('ui.render', { component: 'Pane', requestId: POP_PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
     await read($, popout)
     if (!popped) return <Text dimColor>Nothing popped out: press [open] on a viewport.</Text>
-    const { rows, gutterWidth } = layout(popped, e.props.bodyColumns)
-    const hidden = rows.length - POP_ROWS
+    const document = popped
+    const { rows, gutterWidth } = layout(document, e.props.bodyColumns)
+    const shownRows = withinBudget(rows, gutterWidth, POP_BUDGET)
+    const hidden = rows.length - shownRows.length
+    // A plugin's hooks don't hear its own $.ui.close (the ui.close hook,
+    // below, is for the person's closes), so this close forgets the document
+    // itself, once the close went through (a refusal rejects).
+    const closePopout = async () => {
+      await $.ui.close({ id: POP_PANE })
+      popped = undefined
+    }
+    const copyAll = async () => {
+      const text = documentText(document)
+      const copied = await $.ui.copy({ text, surface: e.surface })
+      $.ui.toast(copied.isCopied ? `Copied ${text.split('\n').length} lines` : `Copy failed: ${copied.reason}`)
+    }
 
     return (
       <Box flexDirection="column">
-        {rowTexts(Text, 'pop', rows.slice(0, POP_ROWS), gutterWidth)}
-        {hidden > 0 && <Text dimColor>{`… ${hidden} more rows: [copy] on the viewport copies them all.`}</Text>}
+        <Box>
+          <Button key="pop/close" label="close" onPress={closePopout} />
+          <Button key="pop/copy" label="copy" onPress={copyAll} />
+        </Box>
+        {rowTexts(Text, 'pop', shownRows, gutterWidth)}
+        {hidden > 0 && <Text dimColor>{`… ${hidden} more rows: copy has them all.`}</Text>}
       </Box>
     )
   })
 
-  // Closed (Escape, its close mark, an unload): forget the document.
+  // Closed by the person (Escape, its close mark): forget the document, once
+  // the close went through (a later hook may refuse it and keep the pane up).
+  // Its own close button forgets it there (closePopout, above).
   on('ui.close', async ($, e, next) => {
+    const done = await next(e)
     if (e.id === POP_PANE) popped = undefined
 
-    return next(e)
+    return done
   })
 
   // A viewport Client that fails (loading, drawing, running) is drawn as

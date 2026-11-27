@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { DEMO_DOCUMENT, DEMO_PANE, POP_PANE } from './register'
-import { layout } from './viewport-layout'
+import { documentText, layout } from './viewport-layout'
 import { titleBar } from './viewport-model'
 import { readThenAnswer, stepViewKit } from './step-view.kit'
 
@@ -83,4 +83,47 @@ test('T7 a pop-out the terminal is too narrow to place says why', async ($, on) 
   await demo.pointer({ type: 'down', x: openColumn(), y: 0, button: 'left', in: 'demo' })
   expect(toasts.join(' ')).toContain('too narrow')
   await demo.unmount()
+})
+
+test("T7 a huge document pops out within the engine's tree bounds; copy and close are the pane's own", async ($, on) => {
+  const copies: string[] = []
+  const closes: string[] = []
+  on('ui.copy', (_, e) => (copies.push(e.text), { value: { isCopied: true as const } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.close', (_, e) => (closes.push(e.id), { value: undefined }) as never)
+  const kit = await stepViewKit($, on)
+  // One step whose Read returned 3,000 lines of 100 characters: some 300k
+  // characters, three times the engine's serialized-tree bound.
+  const huge = Array.from({ length: 3_000 }, (_, index) => `${index + 1}: ${'y'.repeat(94)}`).join('\n')
+  await $.turn.start({ text: 'read it all', turnId: 't1' })
+  await kit.store({ door: 'prompt', origin: { kind: 'person' }, message: { type: 'user', role: 'user', content: [{ type: 'text', text: 'read it all' }] } }, { role: 'user', text: 'read it all', toolUses: [] })
+  await kit.step('t1', 0)
+  await kit.store(
+    { door: 'response', origin: { kind: 'model', model: 'm' }, message: { type: 'assistant', role: 'assistant', content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: 'big.txt' } }] } },
+    { role: 'assistant', text: '', toolUses: [{ tool_use_id: 'r1', tool: 'Read', input: { file_path: 'big.txt' }, text: huge }] },
+  )
+  await $.turn.complete({ turnId: 't1', answer: 'done', durationMs: 1_000, isAborted: false, reason: 'answer' })
+
+  const ui = await kit.mount('mobile')
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'turn/t1' })
+  await ui.press({ key: 'turn/t1/0' })
+  await ui.press({ key: 'step/open' })
+  const pop = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: POP_PANE, props: paneProps(120) })
+  const text = await shown(pop)
+  expect(text).toContain('1: yyy')
+  expect(text).toMatch(/… \d+ more rows: copy has them all/)
+  expect(JSON.stringify(await pop.drawn()).length).toBeLessThan(100_000)
+
+  // Its copy holds the whole document; its close closes this pane.
+  await pop.press({ key: 'pop/copy' })
+  expect(copies.at(-1)).toContain(`3000: ${'y'.repeat(94)}`)
+  await pop.press({ key: 'pop/close' })
+  expect(closes).toEqual([POP_PANE])
+  await pop.unmount()
+  // Its close hook forgot the document: drawn again, the pane is empty.
+  const again = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: POP_PANE, props: paneProps(120) })
+  expect(await shown(again)).toContain('Nothing popped out')
+  await again.unmount()
+  await ui.unmount()
 })
