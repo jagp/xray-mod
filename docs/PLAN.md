@@ -191,9 +191,10 @@ with per-step usage; human review.
   draws as `↙` here) and an `open` fallback button keep the viewport's
   document and open pane `xray-mod-view` with `focus` and `closeOnEscape`.
   The pane lays the document out at its own width as plain rows, so the
-  pane scrolls it, within an 80k-character / 2000-row budget (the engine
-  refuses a tree past 100,000 serialized characters); the rest are in the
-  pane's own copy. It draws its own close and copy buttons: by the docs a
+  pane scrolls it, within an 80k-character / 2000-row budget, each row
+  costed at 80 (measured near 32 once false style props are left out; the
+  engine refuses a tree past 100,000 serialized characters); the rest are
+  in the pane's own copy. Evaluated over 3 rounds (Fable): SHIP. It draws its own close and copy buttons: by the docs a
   focus request is refused while the person holds the main pane (the
   [open] click), so Escape may first hand the keys back, and closes the
   pop-out only at an idle, empty prompt. One pop-out at a time: another
