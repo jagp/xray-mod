@@ -24,17 +24,17 @@ test('keys scroll by line, page and to the ends', () => {
   expect(press('x')).toBe(null)
 })
 
-test('toggle collapses; copy and expand leave state alone', () => {
+test('toggle collapses; copy leaves state alone', () => {
   expect(apply(INITIAL, { type: 'toggle' }, TOTAL, HEIGHT).collapsed).toBe(true)
   expect(apply(INITIAL, { type: 'copy' }, TOTAL, HEIGHT)).toEqual(INITIAL)
 })
 
 test('each title control is clickable exactly where its label is drawn', () => {
   const { text, hits } = titleBar('demo.txt', 0, 12, TOTAL, false)
-  for (const hit of hits) {
-    expect(['[−]', '[copy]', '[⤢]']).toContain(text.slice(hit.from, hit.to))
-  }
-  expect(text.startsWith('▾ demo.txt  1–12/500')).toBe(true)
+  // The marker first (a toggle too), then the two controls; no pop-out until T7.
+  expect(hits.map(hit => text.slice(hit.from, hit.to))).toEqual(['▾', '[−]', '[copy]'])
+  expect(hits.filter(hit => hit.intent.type === 'toggle')).toHaveLength(2)
+  expect(text).toBe('▾ demo.txt  1–12/500  [−] [copy]')
 })
 
 test('a wheel tick counts as on the viewport only over its body rows', () => {

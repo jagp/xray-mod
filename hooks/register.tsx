@@ -10,7 +10,10 @@ import type { Row as AttributionRow } from './attribution'
 import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
-import { apply, INITIAL, isOverViewport } from './viewport-model'
+import { cachedViewport, laidOut, nextState, sliceProps } from './viewport-host'
+import { rowText } from './viewport-layout'
+import type { ViewDocument } from './viewport-layout'
+import { INITIAL, isOverViewport, titleBar } from './viewport-model'
 import { captureWindow, recordWindow, scrubbed, scrubLabel, sealWindows, stepScrub, windowTable } from './window-history'
 import type { Intent, ViewportProps } from './viewport-model'
 
@@ -52,7 +55,77 @@ const quietly = async (work: () => Promise<unknown>): Promise<void> => {
   }
 }
 
-// --- T1 viewport spike: a demo pane holding one viewport over 500 lines -----
+// --- Viewports (T1 spike, finished in T6) -----------------------------------
+// Every viewport is drawn through viewport-host.ts, which keeps its document
+// laid out (viewport-layout.ts); its scroll offset and collapsed flag live
+// in the `viewports` atom, keyed by its Client key.
+
+// Fold one Intent into a viewport's stored state, against its laid-out
+// document, and return the Client's next props (undefined: not a viewport
+// drawn since this module loaded). The atom write also redraws the pane.
+const applyToViewport = async ($: EngineInterface, key: string, intent: Intent): Promise<ViewportProps | undefined> => {
+  const entry = cachedViewport(key)
+  if (!entry) return undefined
+  let state = INITIAL
+  await update($, viewports, all => {
+    state = nextState(entry, all[key] ?? INITIAL, intent)
+    return { ...all, [key]: state }
+  })
+
+  return sliceProps(entry, state)
+}
+
+// Copy a viewport's whole document, not just the slice in view.
+// A surface a pane draws on, as $.ui.copy names it.
+type Surface = Parameters<EngineInterface['ui']['copy']>[0]['surface']
+
+const copyViewport = async ($: EngineInterface, key: string, surface: Surface) => {
+  const entry = cachedViewport(key)
+  if (!entry) return
+  const copied = await $.ui.copy({ text: entry.text, surface })
+  $.ui.toast(copied.isCopied ? `Copied ${entry.lineCount} lines` : `Copy failed: ${copied.reason}`)
+}
+
+// The surfaces that draw a Client; mobile and vscode have none (the
+// plugin-authoring reference), and get a plain fallback instead.
+const drawsClient = (surface: Surface) => surface === 'terminal' || surface === 'desktop'
+
+type Elements = ReturnType<EngineInterface['ui']['resolve']>
+
+// Draw one viewport from its props (viewport-host.ts#sliceProps):
+//   - terminal / desktop: the Client (viewport.tsx), title row + body rows
+//   - anywhere else: the same title and slice as plain rows, then buttons
+//     for what the Client's keys and title controls do there: a page up or
+//     down, collapse, copy (each runs applyToViewport / copyViewport)
+const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, key: string, props: ViewportProps) => {
+  const { Box, Text, Button } = elements
+  if (drawsClient(surface) && 'Client' in elements) {
+    return <elements.Client key={key} module="./viewport.tsx" props={props} height={props.collapsed ? 1 : props.height + 1} />
+  }
+  // The title row up to its first control: "▾ demo  1–12/540".
+  const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed)
+  const title = bar.text.slice(0, bar.hits[1]?.from ?? bar.text.length).trimEnd()
+  const scroll = (by: number) => applyToViewport($, key, { type: 'scroll', by })
+
+  return (
+    <Box key={key} flexDirection="column">
+      <Text bold>{title}</Text>
+      {!props.collapsed && props.rows.map((row, index) => (
+        <Text key={`${key}/row-${index}`} bold={row.style === 'heading'} dimColor={row.style === 'dim'}>
+          {rowText(row, props.gutterWidth)}
+        </Text>
+      ))}
+      <Box>
+        {!props.collapsed && <Button key={`${key}/up`} label="▲ page" onPress={() => scroll(-props.height)} />}
+        {!props.collapsed && <Button key={`${key}/down`} label="▼ page" onPress={() => scroll(props.height)} />}
+        <Button key={`${key}/toggle`} label={props.collapsed ? '[+]' : '[−]'} onPress={() => applyToViewport($, key, { type: 'toggle' })} />
+        <Button key={`${key}/copy`} label="copy" onPress={() => copyViewport($, key, surface)} />
+      </Box>
+    </Box>
+  )
+}
+
+// --- The demo pane: one viewport over a document in all three modes -------
 // The demo pane's tree, top to bottom (row numbers matter for the wheel math):
 //   row 0      hint text
 //   row 1      blank
@@ -65,25 +138,39 @@ export const DEMO_PANE = 'xray-mod-viewport-demo'
 const DEMO_KEY = 'demo'
 const DEMO_BODY_TOP = 3
 const DEMO_HEIGHT = 12
-const DEMO_LINES = Array.from(
-  { length: 500 },
-  (_, index) => `demo line ${index + 1}: ${'·'.repeat(index % 40)}|`,
-)
+// A markdown section, a text one, and 500 lines of code: the three modes.
+export const DEMO_DOCUMENT: ViewDocument = {
+  title: 'demo',
+  sections: [
+    {
+      heading: 'About',
+      mode: 'markdown',
+      body: [
+        '# Viewport demo',
+        '- the wheel over it scrolls it; anywhere else scrolls the pane',
+        '- click it, then up / down / page up / page down / home / end',
+        '- the ▾ marker or [−] collapses it; [copy] copies the whole document',
+        '```',
+        'a fenced block: dim, and cut like code',
+        '```',
+      ].join('\n'),
+    },
+    {
+      heading: 'Notes',
+      mode: 'text',
+      body: 'Text mode wraps each line to the width of the pane, so a long paragraph like this one takes as many rows as it needs and never runs off the edge.',
+    },
+    {
+      heading: 'demo.txt',
+      mode: 'code',
+      body: Array.from({ length: 500 }, (_, index) => `demo line ${index + 1}: ${'·'.repeat(index % 40)}|`).join('\n'),
+    },
+  ],
+}
 // The pane's own scroll offset as last passed through ui.scroll; the wheel
 // pointer's row is relative to what the pane shows, so we need it to find the
 // row in the pane's full tree (viewport-model.ts#isOverViewport).
 let demoPaneOffset = 0
-
-// Fold one Intent into the demo viewport's stored state; the atom write
-// redraws the pane, which hands the Client its new slice.
-const applyToDemo = (
-  $: EngineInterface,
-  intent: Intent,
-) =>
-  update($, viewports, all => ({
-    ...all,
-    [DEMO_KEY]: apply(all[DEMO_KEY] ?? INITIAL, intent, DEMO_LINES.length, DEMO_HEIGHT),
-  }))
 
 export const fmt = (n: number): string =>
   Math.abs(n) >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
@@ -334,38 +421,21 @@ export const register: Register = (on, options) => {
     }
   })
 
-  // Draw the demo pane: hint, the viewport (a Client), then filler.
-  //   1. read this viewport's state (offset, collapsed)
-  //   2. hand the Client only the visible slice of DEMO_LINES
-  //   3. size the Client: title row + body, or the title row alone when collapsed
+  // Draw the demo pane: hint, the viewport, then filler.
+  //   1. its document, laid out to the pane's width (cached: viewport-host.ts)
+  //   2. its state (offset, collapsed) -> the slice in view
+  //   3. the viewport itself (drawViewport: a Client, or plain rows)
   on('ui.render', { component: 'Pane', requestId: DEMO_PANE }, async ($, e) => {
     const elements = $.ui.resolve(e)
     const { Box, Text } = elements
-    const state = (await read($, viewports))[DEMO_KEY] ?? INITIAL
-    const props: ViewportProps = {
-      title: 'demo.txt',
-      lines: DEMO_LINES.slice(state.offset, state.offset + DEMO_HEIGHT),
-      startLine: state.offset,
-      total: DEMO_LINES.length,
-      height: DEMO_HEIGHT,
-      collapsed: state.collapsed,
-    }
+    const entry = await laidOut(DEMO_KEY, 'demo', e.props.bodyColumns, DEMO_HEIGHT, () => DEMO_DOCUMENT) // 1
+    const state = (await read($, viewports))[DEMO_KEY] ?? INITIAL //                                      2
 
     return (
       <Box flexDirection="column">
         <Text dimColor>Wheel over the viewport scrolls it; elsewhere scrolls the pane.</Text>
         <Text> </Text>
-        {'Client' in elements ? (
-          <elements.Client
-            key={DEMO_KEY}
-            module="./viewport.tsx"
-            props={props}
-            height={state.collapsed ? 1 : DEMO_HEIGHT + 1}
-          />
-        ) : (
-          // Mobile draws no Client: show the same slice as plain text.
-          props.lines.map((line, index) => <Text key={`line-${index}`}>{line}</Text>)
-        )}
+        {drawViewport($, elements, e.surface, DEMO_KEY, sliceProps(entry, state))}
         {Array.from({ length: 30 }, (_, index) => (
           <Text key={`filler-${index}`} dimColor>
             pane filler {index + 1}
@@ -375,24 +445,23 @@ export const register: Register = (on, options) => {
     )
   })
 
-  // The viewport posted an Intent (viewport.tsx). Act on it:
-  //   - copy:   the FULL text (not just the slice) goes to the clipboard
-  //   - expand: pop-out lands in T7; say so instead of doing nothing
-  //   - scroll / toggle: fold into the atom, which redraws the pane
+  // A viewport's Client posted an Intent (viewport.tsx). Any pane's viewport
+  // lands here, found by its Client key in the viewport-host.ts cache:
+  //   - copy: the whole document (not just the slice) goes to the clipboard
+  //   - scroll / toggle: fold into the atom, and answer with the next slice
+  //     at once ({ props }), so the Client moves without waiting for the
+  //     pane's redraw (which the atom write also brings)
   on('ui.message', async ($, e, next) => {
-    if (e.requestId !== DEMO_PANE || e.element !== DEMO_KEY) return next(e)
+    if (!cachedViewport(e.element)) return next(e)
     const intent = e.data as Intent
-
     if (intent.type === 'copy') {
-      const copied = await $.ui.copy({ text: DEMO_LINES.join('\n'), surface: e.surface })
-      $.ui.toast(copied.isCopied ? `Copied ${DEMO_LINES.length} lines` : `Copy failed: ${copied.reason}`)
-    } else if (intent.type === 'expand') {
-      $.ui.toast('Pop-out arrives in T7')
-    } else {
-      await applyToDemo($, intent)
-    }
+      await copyViewport($, e.element, e.surface)
 
-    return {}
+      return {}
+    }
+    const props = await applyToViewport($, e.element, intent)
+
+    return props ? { props } : {}
   })
 
   // The wheel reaches the pane, never the Client. A person's tick whose
@@ -408,7 +477,7 @@ export const register: Register = (on, options) => {
       isOverViewport(demoPaneOffset, e.pointer.row, DEMO_BODY_TOP, DEMO_HEIGHT)
 
     if (isOnViewport) {
-      await applyToDemo($, { type: 'scroll', by: e.by })
+      await applyToViewport($, DEMO_KEY, { type: 'scroll', by: e.by })
 
       return {}
     }

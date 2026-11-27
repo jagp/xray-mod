@@ -1,5 +1,6 @@
 import type { ClientModule } from 'claude-code'
 
+import { rowText } from './viewport-layout'
 import { keyToIntent, titleBar } from './viewport-model'
 import type { ViewportProps } from './viewport-model'
 
@@ -8,13 +9,14 @@ import type { ViewportProps } from './viewport-model'
 // It is deliberately dumb. Each draw it:
 //   1. builds the title row (and the click ranges of its controls) from props
 //   2. (re)binds the key and pointer listeners so they see this draw's props
-//   3. draws the title plus the visible slice of lines, with a line gutter
+//   3. draws the title plus the visible slice of rows, gutter and styles
+//      as laid out (viewport-layout.ts)
 // It keeps no scroll state of its own: every change is posted to the hooks
 // (register.tsx, the `ui.message` hook), which update the `viewports` atom
 // and redraw this instance with its next slice. See viewport-model.ts.
 const Viewport: ClientModule<ViewportProps> = (props, surface) => {
   const { Box, Text } = surface.elements
-  const bar = titleBar(props.title, props.startLine, props.lines.length, props.total, props.collapsed)
+  const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed)
 
   // Keys arrive only while a click has given this instance the focus.
   surface.onKey(event => {
@@ -29,17 +31,18 @@ const Viewport: ClientModule<ViewportProps> = (props, surface) => {
     if (hit) surface.post(hit.intent)
   })
 
-  // Gutter: right-aligned 1-based line numbers, as wide as the largest one.
-  // Lines are cut to the region's width so one long line never wraps into two
-  // rows, which would throw off the hooks' row math (isOverViewport).
-  const gutterWidth = String(props.total).length
+  // The rows arrive laid out to the pane's width (viewport-layout.ts), with
+  // the gutter's line numbers and each row's style. Each is still cut to
+  // this region's own width, in case it is narrower, so one row never wraps
+  // into two, which would throw off the hooks' row math (isOverViewport).
   const width = surface.columns > 0 ? surface.columns : 200 // 0 before the first layout
-  const textWidth = Math.max(1, width - gutterWidth - 3) //     3 = " │ "
   const body = props.collapsed
     ? []
-    : props.lines.map((line, index) =>
+    : props.rows.map(row =>
         Text({
-          children: `${String(props.startLine + index + 1).padStart(gutterWidth)} │ ${line.slice(0, textWidth)}`,
+          bold: row.style === 'heading',
+          dimColor: row.style === 'dim',
+          children: rowText(row, props.gutterWidth).slice(0, width),
         }),
       )
 

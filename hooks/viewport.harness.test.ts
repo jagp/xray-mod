@@ -1,11 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 
-import { DEMO_PANE } from './register'
+import { DEMO_DOCUMENT, DEMO_PANE } from './register'
+import { documentText, layout } from './viewport-layout'
 import { titleBar } from './viewport-model'
 
-// T1 checks a-f, end to end through the engine's test kit: the demo pane's
-// hooks (register.tsx), the viewport Client module (viewport.tsx), and the
-// intents travelling between them. Each check names its PLAN letter.
+// T1 checks a-f (finished in T6), end to end through the engine's test kit:
+// the demo pane's hooks (register.tsx), the viewport Client module
+// (viewport.tsx), and the intents travelling between them. Each check names
+// its PLAN letter. Then the T6 mobile fallback: no Client, plain rows and
+// page buttons over the same slice.
 //
 // How the kit stands in for the engine: the test's own `on(...)` hooks sit at
 // the bottom of every chain, so they observe what the plugin asked of the
@@ -13,6 +16,11 @@ import { titleBar } from './viewport-model'
 
 const KEY = 'demo' // the viewport's Client key (register.tsx DEMO_KEY)
 const BODY_TOP = 3 //   first viewport body row in the pane tree (DEMO_BODY_TOP)
+const COLUMNS = 100
+// The demo document laid out at the pane's width: how many rows it runs to.
+const TOTAL = layout(DEMO_DOCUMENT, COLUMNS).rows.length
+
+const paneProps = { title: 'Viewport spike', isFocused: true, bodyColumns: COLUMNS, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } as const
 
 // The viewport's own drawing as one string, for substring checks.
 const drawnText = async (ui: { drawn: (scope?: { in?: string }) => Promise<unknown> }) =>
@@ -21,9 +29,7 @@ const drawnText = async (ui: { drawn: (scope?: { in?: string }) => Promise<unkno
 // A pointer click on one title-bar control: titleBar() gives the column range
 // the Client maps clicks against, so the test clicks exactly where it's drawn.
 const controlColumn = (label: string, offset: number, collapsed: boolean) => {
-  // The hook hands the Client its 12-line slice even while collapsed, so the
-  // title still reads "1–12/500" then: compute the ranges from the same text.
-  const bar = titleBar('demo.txt', offset, 12, 500, collapsed)
+  const bar = titleBar('demo', offset, 12, TOTAL, collapsed)
   const hit = bar.hits.find(one => bar.text.slice(one.from, one.to) === label)
   if (!hit) throw new Error(`no control ${label} in "${bar.text}"`)
 
@@ -31,7 +37,7 @@ const controlColumn = (label: string, offset: number, collapsed: boolean) => {
 }
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  test(`T1 viewport on ${surface}: scroll, keys, collapse, copy, expand`, async ($, on) => {
+  test(`T1/T6 viewport on ${surface}: scroll, keys, collapse, copy, modes`, async ($, on) => {
     // Hooks on operations (ui.copy, ui.toast) answer { value }; event hooks
     // (ui.scroll) answer the event's result directly.
     let copied = ''
@@ -41,21 +47,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
     on('ui.toast', ($, e) => (toasts.push(e.text), { value: undefined }))
     on('ui.scroll', () => ((paneScrolls += 1), {}))
 
-    const ui = await $.ui.mount({
-      plugin: 'xray-mod',
-      surface,
-      component: 'Pane',
-      requestId: DEMO_PANE,
-      props: {
-        title: 'Viewport spike',
-        isFocused: true,
-        bodyColumns: 100,
-        placement: 'dock',
-        scroll: { offset: 0, bodyRows: 30 },
-        view: {},
-      },
-    })
-    expect(await drawnText(ui)).toContain('1–12/500')
+    const ui = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: DEMO_PANE, props: paneProps })
+    // The first page: the markdown section, styled (the "#" gone, a bullet).
+    const first = await drawnText(ui)
+    expect(first).toContain(`1–12/${TOTAL}`)
+    expect(first).toContain('Viewport demo')
+    expect(first).not.toContain('# Viewport demo')
+    expect(first).toContain('• the wheel over it')
 
     // (a) a wheel tick over the viewport body scrolls the viewport, not the pane
     const tick = (row: number) =>
@@ -64,35 +62,74 @@ for (const surface of ['terminal', 'desktop'] as const) {
         origin: { kind: 'person' }, pointer: { column: 10, row },
       })
     await tick(BODY_TOP + 2)
-    expect(await drawnText(ui)).toContain('4–15/500')
+    expect(await drawnText(ui)).toContain(`4–15/${TOTAL}`)
     expect(paneScrolls).toBe(0)
 
     // (b) a wheel tick elsewhere in the pane is passed on: the pane scrolls
     await tick(30)
     expect(paneScrolls).toBe(1)
 
-    // (c) keys reach the focused viewport: a line, a page, and the ends
+    // (c) keys reach the focused viewport: a line, a page, and the ends; the
+    // code section's last line, numbered in the gutter
     await ui.key({ key: 'down', in: KEY })
-    expect(await drawnText(ui)).toContain('5–16/500')
+    expect(await drawnText(ui)).toContain(`5–16/${TOTAL}`)
     await ui.key({ key: 'end', in: KEY })
-    expect(await drawnText(ui)).toContain('489–500/500')
+    const last = await drawnText(ui)
+    expect(last).toContain(`${TOTAL - 11}–${TOTAL}/${TOTAL}`)
+    expect(last).toContain('500 │ demo line 500:')
     await ui.key({ key: 'home', in: KEY })
-    expect(await drawnText(ui)).toContain('1–12/500')
+    expect(await drawnText(ui)).toContain(`1–12/${TOTAL}`)
 
-    // (d) [−] collapses to the title row; [+] restores it
+    // (d) [−] collapses to the title row; [+] restores it; so does the marker
     await ui.pointer({ type: 'down', x: controlColumn('[−]', 0, false), y: 0, button: 'left', in: KEY })
-    expect(await drawnText(ui)).toContain('▸ demo.txt')
-    expect(await drawnText(ui)).not.toContain('demo line 1:')
+    expect(await drawnText(ui)).toContain('▸ demo')
+    expect(await drawnText(ui)).not.toContain('Viewport demo')
     await ui.pointer({ type: 'down', x: controlColumn('[+]', 0, true), y: 0, button: 'left', in: KEY })
-    expect(await drawnText(ui)).toContain('demo line 1:')
+    expect(await drawnText(ui)).toContain('Viewport demo')
+    await ui.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: KEY }) // the ▾ marker
+    expect(await drawnText(ui)).toContain('▸ demo')
+    await ui.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: KEY })
+    expect(await drawnText(ui)).toContain('▾ demo')
 
-    // (e) [copy] puts all 500 lines on the clipboard, not just the 12 drawn
+    // (e) [copy] puts the whole document on the clipboard, not just the slice
     await ui.pointer({ type: 'down', x: controlColumn('[copy]', 0, false), y: 0, button: 'left', in: KEY })
-    expect(copied.split('\n')).toHaveLength(500)
-    expect(toasts.join(' ')).toContain('Copied 500 lines')
+    expect(copied).toBe(documentText(DEMO_DOCUMENT))
+    expect(toasts.join(' ')).toContain(`Copied ${copied.split('\n').length} lines`)
 
-    // (f) [⤢] says pop-out comes in T7
-    await ui.pointer({ type: 'down', x: controlColumn('[⤢]', 0, false), y: 0, button: 'left', in: KEY })
-    expect(toasts.join(' ')).toContain('Pop-out arrives in T7')
+    // (f) no pop-out control until T7
+    expect(await drawnText(ui)).not.toContain('⤢')
+
+    // A narrower pane lays the text out in more rows; the offset holds.
+    await ui.unmount()
+    const narrow = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: DEMO_PANE, props: { ...paneProps, bodyColumns: 40 } })
+    expect(await drawnText(narrow)).toContain(`1–12/${layout(DEMO_DOCUMENT, 40).rows.length}`)
+    await narrow.unmount()
   })
 }
+
+test('T6 viewport on mobile: no Client, the same slice as rows, page buttons', async ($, on) => {
+  const toasts: string[] = []
+  on('ui.copy', () => ({ value: { isCopied: true as const } }))
+  on('ui.toast', ($, e) => (toasts.push(e.text), { value: undefined }))
+  const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'mobile', component: 'Pane', requestId: DEMO_PANE, props: paneProps })
+  const text = async () =>
+    [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))].map(one => one.text ?? '').join('\n')
+
+  expect(await ui.findAll({ type: 'Client' })).toHaveLength(0)
+  expect(await text()).toContain(`▾ demo  1–12/${TOTAL}`)
+  expect(await text()).toContain('Viewport demo')
+
+  // A page down: the next twelve rows.
+  await ui.press({ key: 'demo/down' })
+  expect(await text()).toContain(`13–24/${TOTAL}`)
+  await ui.press({ key: 'demo/up' })
+  expect(await text()).toContain(`1–12/${TOTAL}`)
+
+  // Collapse hides the rows and the page buttons; copy still copies.
+  await ui.press({ key: 'demo/toggle' })
+  expect(await text()).not.toContain('Viewport demo')
+  expect(await ui.find({ key: 'demo/down' } as never)).toBeUndefined()
+  await ui.press({ key: 'demo/copy' })
+  expect(toasts.join(' ')).toContain('Copied')
+  await ui.unmount()
+})
