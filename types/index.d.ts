@@ -113,11 +113,13 @@ export type WindowGroup = {
   calls: number
   isInferred: boolean
   items: WindowItem[]
-  rest?: { count: number; static: number; active: number; calls: number }
+  rest?: { count: number; static: number; active: number; calls: number; isInferred: boolean }
 }
 
-// The window as it stood at the end of one main-loop turn: the built table,
-// plus the header numbers the pane shows above it.
+// The window as the after-turn count found it for one main-loop turn: the
+// built table, plus the header numbers the pane shows above it. A turn still
+// running holds what a mid-turn count that moved the context found so far
+// (the pane labels it running); its own after-turn count replaces that.
 export type WindowSnapshot = {
   turnId: string
   at: number
@@ -128,7 +130,7 @@ export type WindowSnapshot = {
   percent: number
   used: number //    the table's own total, which its columns sum to
   scale: number //   contributions.ts#Table.scale
-  isFinal: boolean // the after-turn count landed; later counts leave it be
+  isSealed: boolean // a compaction followed the turn; no later count replaces it
   groups: WindowGroup[]
 }
 

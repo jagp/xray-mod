@@ -4,14 +4,14 @@ import type { EngineInterface, Register, UiOpenResult } from 'claude-code'
 import type { Row, Shift, Snapshot } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
-import { columnBadges, COUNT_MODES, sourceHref, toCountMode } from './display'
+import { clockTime, columnBadges, COUNT_MODES, sourceHref, toCountMode } from './display'
 import type { CountMode } from './display'
 import type { Row as AttributionRow } from './attribution'
 import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { apply, INITIAL, isOverViewport } from './viewport-model'
-import { captureWindow, recordWindow, scrubbed, scrubLabel, stepScrub, windowTable } from './window-history'
+import { captureWindow, recordWindow, scrubbed, scrubLabel, sealWindows, stepScrub, windowTable } from './window-history'
 import type { Intent, ViewportProps } from './viewport-model'
 
 export const PANE = 'xray-mod'
@@ -141,17 +141,18 @@ export const summarize = (rows: Row[]): string =>
 const pushShift = ($: EngineInterface, shift: Shift) =>
   update($, log, list => [...list, shift].slice(-LOG_SIZE))
 
-// Which turn a measurement's table is filed under (window-history.ts), bound
-// when the measurement is queued: by the time it runs, the next turn may have
-// started. isFinal marks the after-turn count, which no later count replaces.
-type Capture = { turnId: string; isFinal: boolean }
+// How a measurement is run beyond its detail and cause:
+//   - isForced:  log a shift even when nothing moved
+//   - captureTurnId: file the window under this turn (T5c, window-history.ts).
+//     Bound when the measurement is queued, since by the time it runs the
+//     next turn may have started. Only the after-turn count sets it.
+type MeasureOptions = { isForced?: boolean; captureTurnId?: string }
 
 const measure = async (
   $: EngineInterface,
   detail: 'summary' | 'full',
   cause: string,
-  isForced = false,
-  capture?: Capture,
+  { isForced = false, captureTurnId }: MeasureOptions = {},
 ) => {
   const usage = await $.session.usage({ breakdown: detail })
   const b = usage.context.breakdown
@@ -191,19 +192,19 @@ const measure = async (
 
   // File this window under its turn (T5c): the table as the pane would draw
   // it now, folded small. Its own failure must not cost the shift log below.
-  if (capture) {
+  if (captureTurnId) {
     await quietly(async () => {
       const { tally } = await read($, attribution)
       const ledgerIds = (await read($, turns)).map(turn => turn.turnId)
       const window = captureWindow(buildTable(next.breakdown, tally), {
-        turnId: capture.turnId,
+        turnId: captureTurnId,
         at,
         detail,
         model: next.model,
         total: next.total,
         max: next.max,
         percent: next.percent,
-        isFinal: capture.isFinal,
+        isSealed: false,
       })
       await update($, windows, list => recordWindow(list, window, ledgerIds))
     })
@@ -226,20 +227,18 @@ const detailOf = (mode: CountMode) => (mode === 'exact' ? 'full' : 'summary')
 const settledDetail = () => detailOf(countMode)
 // Main-thread tool calls since the last measurement, named for the shift log.
 const causes: string[] = []
-// The main-loop turn running now, or the one that just ended: what the
-// after-turn count files its window under. A reload forgets it until the
-// next turn starts, and that turn's window is then the mid-turn one.
-let latestTurnId: string | undefined
+
+// Run `job` after every measurement queued so far, failures swallowed.
+const later = (job: () => Promise<unknown>) => {
+  queue = queue.then(job).then(() => {}, () => {})
+}
 
 const enqueue = (
   $: EngineInterface,
   detail: 'summary' | 'full',
   cause: string,
-  isForced = false,
-  capture?: Capture,
-) => {
-  queue = queue.then(() => measure($, detail, cause, isForced, capture)).catch(() => {})
-}
+  options: MeasureOptions = {},
+) => later(() => measure($, detail, cause, options))
 
 // Switch the count mode, used by /xray-mod-count and the pane's count button:
 //   1. measure now in the new mode, and wait for it, so the pane's table and
@@ -249,7 +248,7 @@ const enqueue = (
 //      module and register() reads the new mode
 // Measuring first matters: after the reload this module's queue starts over.
 const setCountMode = async ($: EngineInterface, mode: CountMode) => {
-  enqueue($, detailOf(mode), `count mode → ${mode}`, true) //                   1
+  enqueue($, detailOf(mode), `count mode → ${mode}`, { isForced: true }) //     1
   await queue
   await $.config.set({ key: 'xray-mod.countMode', value: mode }) //            2
 }
@@ -477,7 +476,6 @@ export const register: Register = (on, options) => {
   on('turn.start', async ($, e, next) => {
     const started = await next(e)
     if (!e.agentId) {
-      latestTurnId = e.turnId
       await quietly(async () => {
         const at = await $.clock.now()
         await update($, turns, list => startTurn(list, { turnId: e.turnId, at, prompt: e.text }))
@@ -527,7 +525,7 @@ export const register: Register = (on, options) => {
 
     if (e.index > 0) {
       const cause = causes.splice(0).join(', ') || 'between requests' //                    1
-      enqueue($, 'summary', cause, false, { turnId: e.turnId, isFinal: false })
+      enqueue($, 'summary', cause)
     }
     await quietly(async () => { //                                                          2
       const startedAt = await $.clock.now()
@@ -547,21 +545,40 @@ export const register: Register = (on, options) => {
   })
 
   // After each main turn, when the context fill moved: the exact count, and
-  // the turn's final window (T5c). Rate-limit and cost ticks fire this too; a
-  // full count there would be waste. It runs before the next turn starts, so
-  // latestTurnId is still the turn that just ended.
-  on('session.measure', ($, e, next) => {
+  // the turn's window (T5c), filed under the ledger's newest turn (the
+  // ledger is $.state, so a reload mid-turn keeps it). Rate-limit and cost
+  // ticks fire this too; a full count there would be waste. A rate-limit
+  // tick that also moved the context mid-turn files the turn so far, which
+  // its after-turn count replaces.
+  //   1. find the turn, guarded: this hook has no .catch, and a failed read
+  //      must not cost the count
+  //   2. queue the count, the turn bound now (the next may start first)
+  on('session.measure', async ($, e, next) => {
     if (e.changed.includes('context')) {
-      const capture = latestTurnId ? { turnId: latestTurnId, isFinal: true } : undefined
-      enqueue($, settledDetail(), causes.splice(0).join(', ') || 'turn end', false, capture)
+      let captureTurnId: string | undefined
+      await quietly(async () => { //                                              1
+        captureTurnId = (await read($, turns)).at(-1)?.turnId
+      })
+      enqueue($, settledDetail(), causes.splice(0).join(', ') || 'turn end', { captureTurnId }) // 2
     }
 
     return next(e)
   })
 
+  // A main-loop compaction: count again, then seal the windows of every
+  // completed turn (window-history.ts#sealWindows), so a count after the
+  // compaction can't refile one as its compacted self. The seal is queued
+  // behind the counts, so a pending after-turn count lands first. A turn
+  // still running (auto-compaction mid-turn) stays open for its own end.
   on('session.compact', async ($, e, next) => {
     const done = await next(e)
-    if (!e.agentId) enqueue($, 'summary', `compaction (${e.trigger})`, true)
+    if (!e.agentId) {
+      enqueue($, 'summary', `compaction (${e.trigger})`, { isForced: true })
+      later(async () => {
+        const completed = (await read($, turns)).filter(turn => turn.durationMs !== undefined).map(turn => turn.turnId)
+        await update($, windows, list => sealWindows(list, completed))
+      })
+    }
 
     return done
   }).catch(($, e, next) => next(e))
@@ -675,8 +692,29 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    // The Window tab: the scrub bar, the table, then the deferred rows and
-    // the shift log (live only: neither is stored per turn).
+    // What only the live window shows: the deferred rows and the shift log
+    // (neither is stored per turn). A past turn shows a note in their place.
+    const liveOnly = past ? (
+      <Text dimColor>{fitLine('Deferred rows and shifts show in the live window.', columns)}</Text>
+    ) : (
+      <Box flexDirection="column">
+        {deferred.map(row => (
+          <Text key={row.name} dimColor>
+            □ {row.name.padEnd(22)} {fmt(row.tokens).padStart(7)} (outside window)
+          </Text>
+        ))}
+
+        <Text bold>{'\n'}Shifts</Text>
+        {shifts.length === 0 && <Text dimColor>None yet.</Text>}
+        {[...shifts].reverse().map((s, i) => (
+          <Text key={`${s.at}-${i}`} dimColor={!!s.agentId}>
+            {clockTime(s.at)} {s.cause} → {s.changes}
+          </Text>
+        ))}
+      </Box>
+    )
+
+    // The Window tab: the scrub bar, the table, then the live-only rows.
     const windowView = (
       <Box flexDirection="column">
         {scrubBar}
@@ -687,21 +725,7 @@ export const register: Register = (on, options) => {
         ))}
         {rows.map(drawRow)}
         <Text dimColor>{sumLine(table, fmt)}</Text>
-
-        {past && <Text dimColor>{fitLine('Deferred rows and shifts show in the live window.', columns)}</Text>}
-        {!past && deferred.map(row => (
-          <Text key={row.name} dimColor>
-            □ {row.name.padEnd(22)} {fmt(row.tokens).padStart(7)} (outside window)
-          </Text>
-        ))}
-
-        {!past && <Text bold>{'\n'}Shifts</Text>}
-        {!past && shifts.length === 0 && <Text dimColor>None yet.</Text>}
-        {!past && [...shifts].reverse().map((s, i) => (
-          <Text key={`${s.at}-${i}`} dimColor={!!s.agentId}>
-            {new Date(s.at).toTimeString().slice(0, 5)} {s.cause} → {s.changes}
-          </Text>
-        ))}
+        {liveOnly}
       </Box>
     )
 
@@ -741,7 +765,6 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         <Text bold>
           {fmt(shown.total)} / {fmt(shown.max)} ({shown.percent}%) · {shown.model}
-          {past ? ' · past turn' : ''}
         </Text>
         <Box>
           <Text dimColor>

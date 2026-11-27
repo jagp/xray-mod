@@ -5,9 +5,13 @@ import { PANE } from './register'
 // T5c check, end to end through the engine's test kit: each turn's window is
 // filed when the after-turn count lands (register.tsx#measure,
 // window-history.ts), the Window tab scrubs back to it and returns to live,
-// and the Turns tab's "window at this turn" opens it. Also: a count queued
-// at a turn's end is filed under that turn even if the next one has started,
-// and a later count (compaction) never overwrites a finished turn's window.
+// and the Turns tab's "window at this turn" opens it. Also:
+//   - a count queued at a turn's end is filed under that turn even if the
+//     next one starts before it runs
+//   - a count that moved the context mid-turn files the turn so far, labelled
+//     running, and the turn's own after-turn count replaces it
+//   - after a compaction, a count before the next turn leaves the finished
+//     turns' windows alone (they are sealed)
 
 // The window grows with Messages; everything else stays put.
 const breakdown = (messages: number) => ({
@@ -90,13 +94,30 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await runTurn('t2', 'now fix the bug', true)
     await $.turn.start({ text: 'third', turnId: 't3' })
     await settle()
+
+    // Mid-t3, a measure that moved the context (a rate-limit tick can carry
+    // it): t3's window so far, 53.0k, labelled running.
+    messages = 50_000
+    await $.session.measure({ changed: ['context', 'rateLimits'] } as never)
+    await settle()
+    const midway = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: props(100) })
+    await midway.press({ key: 'scrub-older' })
+    expect(await drawnText(midway)).toMatch(/past · running · \d\d:\d\d · \+10\.0k · third/)
+    expect(await drawnText(midway)).toContain('sum 53.0k of 53.0k used')
+    await midway.press({ key: 'scrub-live' })
+    await midway.unmount()
+
+    // t3 ends at 63.0k: its after-turn count replaces the midway window.
     messages = 60_000
     await $.turn.complete({ turnId: 't3', answer: 'ok', durationMs: 900, isAborted: false, reason: 'answer' })
     await $.session.measure({ changed: ['context'] } as never)
     await settle()
-    // A compaction counts again later: it must not touch a finished turn.
+    // A compaction counts again, then seals t1..t3; a measure after it (before
+    // any new turn, so t3 is still the ledger's newest) must not refile t3.
     messages = 5_000
     await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }] } as never)
+    await settle()
+    await $.session.measure({ changed: ['context'] } as never)
     await settle()
 
     const ui = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: props(100) })
@@ -109,11 +130,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(live).toContain('Shifts')
     expect(live).not.toContain('newer ▸')
 
-    // Back one: t3's window (63.0k), its own header, no live-only rows.
+    // Back one: t3's window (63.0k, not the compacted 8.0k), its own header,
+    // no live-only rows, no longer running.
     await ui.press({ key: 'scrub-older' })
     const third = await drawnText(ui)
-    expect(third).toContain('63.0k / 200.0k (32%) · test-model · past turn')
-    expect(third).toMatch(/turn 3 of 3 · \d\d:\d\d · \+20\.0k · third/)
+    expect(third).toContain('63.0k / 200.0k (32%) · test-model')
+    expect(third).toMatch(/past · \d\d:\d\d · \+20\.0k · third/)
+    expect(third).not.toContain('running')
     expect(third).toContain('sum 63.0k of 63.0k used')
     expect(third).not.toContain('(outside window)')
     expect(third).not.toContain('Shifts')
@@ -121,12 +144,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
     // Back again: t2's window was filed under t2 (43.0k), despite the race.
     await ui.press({ key: 'scrub-older' })
-    expect(await drawnText(ui)).toMatch(/turn 2 of 3 · \d\d:\d\d · \+20\.0k · now fix the bug/)
+    expect(await drawnText(ui)).toMatch(/past · \d\d:\d\d · \+20\.0k · now fix the bug/)
     expect(await drawnText(ui)).toContain('sum 43.0k of 43.0k used')
 
-    // To the oldest: no "older" past it.
+    // To the oldest: no change shown, and no "older" past it.
     await ui.press({ key: 'scrub-older' })
     const first = await drawnText(ui)
+    expect(first).toMatch(/past · \d\d:\d\d · read the plan/)
     expect(first).toContain('sum 23.0k of 23.0k used')
     expect(first).not.toContain('◂ older')
 
@@ -141,12 +165,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'turn/t1' })
     await ui.press({ key: 'turn/t1/window' })
     expect(await drawnText(ui)).toContain('sum 23.0k of 23.0k used')
-    expect(await drawnText(ui)).toContain('turn 1 of 3')
+    expect(await drawnText(ui)).toMatch(/past · \d\d:\d\d · read the plan/)
     await ui.unmount()
 
-    // A narrow pane (24 columns): the scrub label and note are cut, not wrapped.
+    // A narrow pane (24 columns): the scrub label and note are cut, not
+    // wrapped, and the label still leads with "past".
     const narrow = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: props(24) })
-    const lines = (await drawnText(narrow)).split('\n').filter(line => line.startsWith('turn ') || line.startsWith('Deferred'))
+    const lines = (await drawnText(narrow)).split('\n').filter(line => line.startsWith('past ') || line.startsWith('Deferred'))
     expect(lines).toHaveLength(2)
     for (const line of lines) expect(line.length).toBeLessThanOrEqual(24)
     await narrow.unmount()
