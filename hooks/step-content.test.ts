@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { SessionMessage } from 'claude-code'
 
-import { stepRows, stepSections } from './step-content'
+import { cutAtEnd, stepRows, stepSections } from './step-content'
 
 const row = (fields: Partial<SessionMessage> & Pick<SessionMessage, 'role'>): SessionMessage => ({ text: '', toolUses: [], ...fields })
 
@@ -22,6 +22,15 @@ test("a step's rows are those after its start, less those after its end", () => 
   expect(stepRows([RESPONSE, RESULT])).toEqual([RESPONSE, RESULT])
   // More after the end than after the start (an anchor moved): nothing.
   expect(stepRows([RESPONSE], [RESPONSE, RESULT])).toEqual([])
+})
+
+test("a listed end anchor cuts the step there, so rows stored later don't shift it", () => {
+  const end = row({ role: 'user', uuid: 'end', toolResults: [{ tool_use_id: 'r1', text: 'x' } as never] })
+  const later = row({ role: 'assistant', uuid: 'later', text: 'the next step' })
+  expect(cutAtEnd([RESPONSE, end, later], 'end')).toEqual([RESPONSE, end])
+  // The end anchor not listed (or rows without uuids): no cut, the caller
+  // falls back to stepRows' length subtraction.
+  expect(cutAtEnd([RESPONSE, later], 'end')).toBeUndefined()
 })
 
 test('the response, each call\'s input and result, then context rows; results not twice', () => {

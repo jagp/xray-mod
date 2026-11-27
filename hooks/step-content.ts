@@ -8,10 +8,12 @@
 //
 // Reading them (register.tsx#readStep):
 //   1. $.session.messages({ after: start }): every row since the step began
-//   2. $.session.messages({ after: end }): every row since it was done
-//   3. the step's rows are the first list less the second's length from its
-//      tail; an anchor the transcript no longer lists still anchors, so the
-//      two lists line up without matching uuids (stepRows, below)
+//   2. the end anchor listed among them: the step's rows run up to and
+//      including it (cutAtEnd, below); rows stored since don't move the cut
+//   3. not listed (an anchor the transcript no longer lists still anchors):
+//      $.session.messages({ after: end }), every row since it was done, and
+//      the step's rows are the first list less the second's length from its
+//      tail (stepRows, below)
 // A row the transcript has lost (compaction, rewind) answers { deny }.
 //
 // Pure: no engine calls, unit-tested in step-content.test.ts.
@@ -24,6 +26,14 @@ import type { Section, ViewDocument } from './viewport-layout'
 // No end yet (the turn's last step, still running): everything since.
 export const stepRows = (sinceStart: readonly SessionMessage[], sinceEnd?: readonly SessionMessage[]): SessionMessage[] =>
   sinceEnd === undefined ? [...sinceStart] : sinceStart.slice(0, Math.max(0, sinceStart.length - sinceEnd.length))
+
+// The step's own rows when its end anchor is listed: every row up to and
+// including that one. Undefined when it isn't (no row carries that uuid).
+export const cutAtEnd = (sinceStart: readonly SessionMessage[], endUuid: string): SessionMessage[] | undefined => {
+  const index = sinceStart.findIndex(row => row.uuid === endUuid)
+
+  return index === -1 ? undefined : sinceStart.slice(0, index + 1)
+}
 
 // The rows as sections, in transcript order:
 //   - an assistant row: its text as markdown ("response"), then for each

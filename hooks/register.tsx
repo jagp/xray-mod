@@ -11,7 +11,7 @@ import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRow
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { cachedViewport, laidOut, nextState, sliceProps } from './viewport-host'
-import { noteDocument, stepDocument, stepRows } from './step-content'
+import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
 import { rowText } from './viewport-layout'
 import type { ViewDocument } from './viewport-layout'
 import { INITIAL, isOverViewport, titleBar } from './viewport-model'
@@ -197,23 +197,28 @@ let mainPaneOffset = 0
 const stepEnd = (turn: TurnEntry, position: number): string | undefined =>
   turn.steps[position + 1]?.startUuid ?? turn.endUuid
 
-// A step's rows as a document (step-content.ts explains the two reads):
+// A step's rows as a document (step-content.ts explains the reads):
 //   1. no start anchor: the step ran before anchors were kept
-//   2. every row since its start, and (once it has one) since its end
-//   3. either read denied, or failing: the rows are gone (compaction, rewind)
-//   4. the difference is the step's own
+//   2. every row since its start; no end yet (still running): all of them
+//   3. the end anchor listed among them: cut there
+//   4. not listed: every row since the end, and the difference is the step's
+//   5. a read denied, or failing: the rows are gone (compaction, rewind)
 const readStep = async ($: EngineInterface, turn: TurnEntry, position: number): Promise<ViewDocument> => {
   const step = turn.steps[position]
   const title = `step ${step?.index ?? position} · what it added`
   if (!step?.startUuid) return noteDocument(title, 'Not recorded: this step ran before xray-mod kept its anchors.') // 1
   const gone = noteDocument(title, 'No longer in the transcript: compacted or rewound since.')
   try {
-    const sinceStart = await $.session.messages({ after: step.startUuid }) //                                     2
+    const sinceStart = await $.session.messages({ after: step.startUuid })
+    if (!Array.isArray(sinceStart)) return gone //                                                                5
     const end = stepEnd(turn, position)
-    const sinceEnd = end === undefined ? undefined : await $.session.messages({ after: end })
-    if (!Array.isArray(sinceStart) || (sinceEnd !== undefined && !Array.isArray(sinceEnd))) return gone //       3
+    if (end === undefined) return stepDocument(title, sinceStart) //                                              2
+    const cut = cutAtEnd(sinceStart, end) //                                                                      3
+    if (cut) return stepDocument(title, cut)
+    const sinceEnd = await $.session.messages({ after: end }) //                                                  4
+    if (!Array.isArray(sinceEnd)) return gone //                                                                  5
 
-    return stepDocument(title, stepRows(sinceStart, sinceEnd)) //                                                 4
+    return stepDocument(title, stepRows(sinceStart, sinceEnd))
   } catch {
     return gone
   }
