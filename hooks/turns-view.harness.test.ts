@@ -93,5 +93,15 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'tab-window' })
     expect(await drawnText(ui)).toContain('sum 53.0k of 53.0k used')
     await ui.unmount()
+
+    // In a narrow pane (24 columns) the open turn's lines are cut, not wrapped.
+    const narrow = await $.ui.mount({
+      plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: { ...PANE_PROPS, bodyColumns: 24 },
+    })
+    await narrow.press({ key: 'tab-turns' }) // the tab is state: it was left on Window above
+    const lines = (await drawnText(narrow)).split('\n').filter(line => line.includes('2.5s') || /^0\s/.test(line))
+    expect(lines.length).toBeGreaterThan(0)
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(24)
+    await narrow.unmount()
   })
 }
