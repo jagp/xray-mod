@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { TurnEntry } from '../types'
-import { addedTokens, completeTurn, finishStep, formatLedger, promptLabel, startStep, startTurn, TURN_CAP, turnUsage } from './ledger'
+import { addedTokens, completeTurn, finishStep, formatLedger, promptLabel, startStep, startTurn, stepLine, TURN_CAP, turnTitle, turnUsage } from './ledger'
 
 const usage = (uncached: number, write: number, read: number, out: number) => ({
   input_tokens: uncached,
@@ -50,6 +50,17 @@ test('a turn is labelled by its slash command, or its prompt without markup', ()
   expect(promptLabel(expanded)).toBe('/cc-gitflow-regulator:finish-feature')
   expect(promptLabel('fix <b>the</b>\n  thing')).toBe('fix the thing')
   expect(promptLabel('x'.repeat(100))).toHaveLength(60)
+})
+
+test('a narrow pane cuts the prompt and the tool list, never the numbers', () => {
+  const [turn] = twoSteps()
+  expect(turnTitle(turn!, '▸', 20)).toBe('▸ 5.5s · answer · f…')
+  expect(turnTitle(turn!, '▸', 20)).toHaveLength(20)
+  const line = stepLine(turn!, 0, String, 62)
+  expect(line).toHaveLength(62)
+  expect(line.endsWith('…')).toBe(true)
+  expect(line).toContain('30000') // the usage columns come before the cut
+  expect(stepLine(turn!, 0, String)).toMatch(/Bash, Read$/) // no width: whole
 })
 
 test('a step for a turn never seen starting changes nothing', () => {

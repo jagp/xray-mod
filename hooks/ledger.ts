@@ -15,7 +15,7 @@
 // ledger.test.ts. Subagent turns are not recorded: they run in windows of
 // their own.
 
-import type { StepEntry, StepUsage, TurnEntry } from '../types'
+import type { StepUsage, TurnEntry } from '../types'
 import { CHARS_PER_TOKEN } from './contributions'
 
 // How many turns the ledger keeps.
@@ -120,31 +120,67 @@ export const turnUsage = (turn: TurnEntry): StepUsage =>
     { uncached: 0, cacheWrite: 0, cacheRead: 0, output: 0 },
   )
 
-// The ledger as text, newest turn first, for /xray-mod-turns:
-//   turn header:  "▸ 12.4s · answer · fix the thing…"
-//   column heads, then one line per step, then the turn's total
-// `fmt` is register.tsx#fmt (1.2k); a dash stands for a number not known yet.
-export const formatLedger = (turns: readonly TurnEntry[], fmt: (n: number) => string, limit = 5): string[] => {
-  const num = (n: number | undefined, width: number) => (n === undefined ? '—' : fmt(n)).padStart(width)
-  const usageCells = (usage: StepUsage | null) =>
-    `${num(usage?.uncached, 9)}${num(usage?.cacheWrite, 8)}${num(usage?.cacheRead, 8)}${num(usage?.output, 7)}`
-  const head = `${'step'.padEnd(6)}${'uncached'.padStart(9)}${'write'.padStart(8)}${'read'.padStart(8)}${'out'.padStart(7)}${'added'.padStart(8)}${'time'.padStart(7)}  tools`
-  // A step's wall time: request sent to response read, in seconds.
-  const time = (step: StepEntry) =>
-    (step.endedAt === undefined ? '—' : `${((step.endedAt - step.startedAt) / 1000).toFixed(1)}s`).padStart(7)
+// --- The ledger as text ----------------------------------------------------------
+// Line pieces shared by /xray-mod-turns (formatLedger, below) and the pane's
+// Turns tab (register.tsx), so the two never disagree. `fmt` is
+// register.tsx#fmt (1.2k); a dash stands for a number not known yet.
 
-  return [...turns]
+// A number right-aligned in its column, or a dash.
+const num = (n: number | undefined, width: number, fmt: (n: number) => string) =>
+  (n === undefined ? '—' : fmt(n)).padStart(width)
+
+// The four usage columns: uncached, cache write, cache read, output.
+const usageCells = (usage: StepUsage | null, fmt: (n: number) => string) =>
+  `${num(usage?.uncached, 9, fmt)}${num(usage?.cacheWrite, 8, fmt)}${num(usage?.cacheRead, 8, fmt)}${num(usage?.output, 7, fmt)}`
+
+// The step table's column heads, aligned with stepLine and totalLine.
+export const STEP_HEAD =
+  `${'step'.padEnd(6)}${'uncached'.padStart(9)}${'write'.padStart(8)}${'read'.padStart(8)}` +
+  `${'out'.padStart(7)}${'added'.padStart(8)}${'time'.padStart(7)}  tools`
+
+// Cut a line to `width` columns, ending in "…" when anything was dropped, so
+// a narrow pane shows one row per line instead of wrapping. The command
+// passes no width and keeps every line whole.
+export const fitLine = (line: string, width = Infinity): string =>
+  line.length <= width ? line : `${line.slice(0, Math.max(0, width - 1))}…`
+
+// A turn's one-line title: "▸ 12.4s · answer · fix the thing". The marker is
+// the caller's: ▸ / ▾ in the pane, where the title opens and closes the turn.
+// The prompt is the part a narrow pane cuts.
+export const turnTitle = (turn: TurnEntry, marker = '▸', width = Infinity): string => {
+  const seconds = turn.durationMs === undefined ? 'running' : `${(turn.durationMs / 1000).toFixed(1)}s`
+
+  return fitLine(`${marker} ${seconds} · ${turn.reason ?? '…'} · ${turn.prompt || '(continuation)'}`, width)
+}
+
+// One step: its usage, what it added, its wall time (request sent to
+// response read), and the tools it asked for. The tool list is last, so it
+// is the part a narrow pane cuts.
+export const stepLine = (turn: TurnEntry, position: number, fmt: (n: number) => string, width = Infinity): string => {
+  const step = turn.steps[position]
+  if (!step) return ''
+  const added = addedTokens(turn, position)
+  const addedCell = (added === undefined ? '—' : `+${fmt(added)}`).padStart(8)
+  const time = (step.endedAt === undefined ? '—' : `${((step.endedAt - step.startedAt) / 1000).toFixed(1)}s`).padStart(7)
+  const line = `${String(step.index).padEnd(6)}${usageCells(step.usage, fmt)}${addedCell}${time}  ${step.tools.join(', ')}`
+
+  return fitLine(line.trimEnd(), width)
+}
+
+// The turn's usage summed over its steps.
+export const totalLine = (turn: TurnEntry, fmt: (n: number) => string): string =>
+  `${'total'.padEnd(6)}${usageCells(turnUsage(turn), fmt)}`
+
+// The ledger, newest turn first, for /xray-mod-turns: each turn's title, the
+// column heads, one line per step, the total, then a blank line.
+export const formatLedger = (turns: readonly TurnEntry[], fmt: (n: number) => string, limit = 5): string[] =>
+  [...turns]
     .reverse()
     .slice(0, limit)
-    .flatMap(turn => {
-      const seconds = turn.durationMs === undefined ? 'running' : `${(turn.durationMs / 1000).toFixed(1)}s`
-      const title = `▸ ${seconds} · ${turn.reason ?? '…'} · ${turn.prompt || '(continuation)'}`
-      const steps = turn.steps.map((step, position) => {
-        const added = addedTokens(turn, position)
-        const addedCell = (added === undefined ? '—' : `+${fmt(added)}`).padStart(8)
-        return `${String(step.index).padEnd(6)}${usageCells(step.usage)}${addedCell}${time(step)}  ${step.tools.join(', ')}`.trimEnd()
-      })
-
-      return [title, head, ...steps, `${'total'.padEnd(6)}${usageCells(turnUsage(turn))}`, '']
-    })
-}
+    .flatMap(turn => [
+      turnTitle(turn),
+      STEP_HEAD,
+      ...turn.steps.map((_, position) => stepLine(turn, position, fmt)),
+      totalLine(turn, fmt),
+      '',
+    ])

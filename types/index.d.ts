@@ -108,6 +108,8 @@ declare module 'claude-code' {
       expanded: Record<string, boolean>
       // The last turns of the main loop, oldest first (hooks/ledger.ts#TURN_CAP).
       turns: TurnEntry[]
+      // Which tab the main pane shows (T5b).
+      tab: 'window' | 'turns'
     }
   }
 }

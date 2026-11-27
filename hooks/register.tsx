@@ -9,7 +9,7 @@ import type { CountMode } from './display'
 import type { Row as AttributionRow } from './attribution'
 import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
-import { completeTurn, finishStep, formatLedger, startStep, startTurn } from './ledger'
+import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { apply, INITIAL, isOverViewport } from './viewport-model'
 import type { Intent, ViewportProps } from './viewport-model'
 
@@ -29,6 +29,8 @@ const viewports = atom({ plugin: 'xray-mod', key: 'viewports' } as const, {})
 const expanded = atom({ plugin: 'xray-mod', key: 'expanded' } as const, {})
 // The turn ledger (ledger.ts): the last main-loop turns, oldest first.
 const turns = atom({ plugin: 'xray-mod', key: 'turns' } as const, [])
+// Which tab the pane shows: the window's table or the turn ledger (T5b).
+const tab = atom({ plugin: 'xray-mod', key: 'tab' } as const, 'window')
 
 // The tally's total size in chars: what the ledger diffs to find what a step added.
 const totalChars = (tally: Readonly<Record<string, { chars: number }>>): number =>
@@ -540,8 +542,10 @@ export const register: Register = (on, options) => {
   })
 
   // The main pane, top to bottom:
-  //   1. header: used / max (percent) · model, then autocompact
-  //   2. the two-column table (T5), rebuilt on every redraw from the stored
+  //   1. header: used / max (percent) · model, then autocompact + count toggle
+  //   2. tabs (T5b): Window | Turns, the one in view kept in the `tab` atom
+  //   Window tab:
+  //   3. the two-column table (T5), rebuilt on every redraw from the stored
   //      snapshot's breakdown slice + the live tally (no engine count here):
   //        - column badges follow the snapshot's own detail, not the setting,
   //          since mid-turn measures are always estimates
@@ -552,8 +556,12 @@ export const register: Register = (on, options) => {
   //        - items show under an open group; one with a source file (memory)
   //          has its name drawn as a link that opens the file
   //          (display.ts#sourceHref); the sum line closes the table
-  //   3. deferred rows: counted, but outside the window
-  //   4. the shift log, newest first
+  //   4. deferred rows: counted, but outside the window
+  //   5. the shift log, newest first
+  //   Turns tab:
+  //   3. the ledger's turns, newest first, each title a Button that opens the
+  //      turn's step table (ledger.ts line pieces, the same /xray-mod-turns
+  //      prints); open state in `expanded`, keyed "turn/<turnId>"
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Link } = $.ui.resolve(e)
     const snap = await read($, snapshot)
@@ -563,7 +571,9 @@ export const register: Register = (on, options) => {
 
     const { tally } = await read($, attribution)
     const open = await read($, expanded)
-    const table = buildTable(snap.breakdown, tally) //                                         2
+    const view = await read($, tab)
+    const ledger = await read($, turns)
+    const table = buildTable(snap.breakdown, tally) //                                         3
     const rows = visibleRows(table, key => open[key] === true)
     const width = fitLabelWidth(e.props.bodyColumns)
     const badges = columnBadges(snap.detail === 'full' ? 'exact' : 'estimate')
@@ -597,24 +607,9 @@ export const register: Register = (on, options) => {
     }
     const deferred = snap.rows.filter(row => row.kind === 'deferred')
 
-    return (
+    // The Window tab: the table, the deferred rows, the shift log.
+    const windowView = (
       <Box flexDirection="column">
-        <Text bold>
-          {fmt(snap.total)} / {fmt(snap.max)} ({snap.percent}%) · {snap.model}
-        </Text>
-        <Box>
-          <Text dimColor>
-            {snap.autoCompactAt ? `autocompact at ${fmt(snap.autoCompactAt)}` : 'autocompact off'} ·{' '}
-          </Text>
-          {/* The count toggle: flips the countMode setting (reloads the mod). */}
-          <Button
-            key="count-mode"
-            label={`count: ${countMode}`}
-            onPress={() => setCountMode($, countMode === 'exact' ? 'estimate' : 'exact')}
-          />
-        </Box>
-
-        <Text> </Text>
         {headerLines('tokens', badges, width).map((line, index) => (
           <Text key={`head-${index}`} bold={index === 0} dimColor={index === 1}>
             {line}
@@ -636,6 +631,67 @@ export const register: Register = (on, options) => {
             {new Date(s.at).toTimeString().slice(0, 5)} {s.cause} → {s.changes}
           </Text>
         ))}
+      </Box>
+    )
+
+    // The Turns tab: newest turn first; an open turn shows its step table.
+    // Lines are cut to the pane's width (ledger.ts#fitLine) rather than wrapped.
+    const columns = e.props.bodyColumns
+    const turnsView = (
+      <Box flexDirection="column">
+        {ledger.length === 0 && <Text dimColor>No turns yet: the ledger starts with the next turn.</Text>}
+        {[...ledger].reverse().flatMap(turn => {
+          const key = `turn/${turn.turnId}`
+          const isOpen = open[key] === true
+          const title = <Button key={key} plain label={turnTitle(turn, isOpen ? '▾' : '▸', columns)} onPress={() => toggle(key)} />
+          if (!isOpen) return [title]
+
+          return [
+            title,
+            <Text key={`${key}/head`} bold dimColor>{fitLine(STEP_HEAD, columns)}</Text>,
+            ...turn.steps.map((_, position) => (
+              <Text key={`${key}/${position}`}>{stepLine(turn, position, fmt, columns)}</Text>
+            )),
+            <Text key={`${key}/total`} dimColor>{totalLine(turn, fmt)}</Text>,
+          ]
+        })}
+      </Box>
+    )
+
+    return (
+      <Box flexDirection="column">
+        <Text bold>
+          {fmt(snap.total)} / {fmt(snap.max)} ({snap.percent}%) · {snap.model}
+        </Text>
+        <Box>
+          <Text dimColor>
+            {snap.autoCompactAt ? `autocompact at ${fmt(snap.autoCompactAt)}` : 'autocompact off'} ·{' '}
+          </Text>
+          {/* The count toggle: flips the countMode setting (reloads the mod). */}
+          <Button
+            key="count-mode"
+            label={`count: ${countMode}`}
+            onPress={() => setCountMode($, countMode === 'exact' ? 'estimate' : 'exact')}
+          />
+        </Box>
+
+        {/* The tabs: the one in view is the primary button. */}
+        <Box>
+          <Button
+            key="tab-window"
+            label="Window"
+            variant={view === 'window' ? 'primary' : 'secondary'}
+            onPress={() => update($, tab, () => 'window')}
+          />
+          <Button
+            key="tab-turns"
+            label={`Turns (${ledger.length})`}
+            variant={view === 'turns' ? 'primary' : 'secondary'}
+            onPress={() => update($, tab, () => 'turns')}
+          />
+        </Box>
+        <Text> </Text>
+        {view === 'turns' ? turnsView : windowView}
       </Box>
     )
   })
