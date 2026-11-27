@@ -28,13 +28,25 @@ const PROMPT_CHARS = 60
 const withTurn = (turns: readonly TurnEntry[], turnId: string, change: (turn: TurnEntry) => TurnEntry): TurnEntry[] =>
   turns.map(turn => (turn.turnId === turnId ? change(turn) : turn))
 
+// A turn's label from its prompt text:
+//   - a slash command's expansion carries <command-name>x</command-name>:
+//     show it as "/x", the way the person typed it
+//   - any other markup is dropped, whitespace collapsed
+//   - cut to PROMPT_CHARS
+export const promptLabel = (text: string): string => {
+  const command = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/.exec(text)?.[1]
+  const plain = command ? `/${command}` : text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+
+  return plain.slice(0, PROMPT_CHARS)
+}
+
 export const startTurn = (
   turns: readonly TurnEntry[],
   turn: { turnId: string; at: number; prompt: string },
 ): TurnEntry[] =>
   [
     ...turns,
-    { turnId: turn.turnId, startedAt: turn.at, prompt: turn.prompt.slice(0, PROMPT_CHARS), steps: [] },
+    { turnId: turn.turnId, startedAt: turn.at, prompt: promptLabel(turn.prompt), steps: [] },
   ].slice(-TURN_CAP)
 
 export const startStep = (

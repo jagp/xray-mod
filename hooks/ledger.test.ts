@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { TurnEntry } from '../types'
-import { addedTokens, completeTurn, finishStep, formatLedger, startStep, startTurn, TURN_CAP, turnUsage } from './ledger'
+import { addedTokens, completeTurn, finishStep, formatLedger, promptLabel, startStep, startTurn, TURN_CAP, turnUsage } from './ledger'
 
 const usage = (uncached: number, write: number, read: number, out: number) => ({
   input_tokens: uncached,
@@ -43,6 +43,13 @@ test("the last step of a running turn doesn't know what it added yet", () => {
 
 test("a turn's usage is its steps' summed", () => {
   expect(turnUsage(twoSteps()[0]!)).toEqual({ uncached: 140, cacheWrite: 2_900, cacheRead: 62_000, output: 170 })
+})
+
+test('a turn is labelled by its slash command, or its prompt without markup', () => {
+  const expanded = '<command-message>cc-gitflow-regulator:finish-feature</command-message>\n<command-name>/cc-gitflow-regulator:finish-feature</command-name>'
+  expect(promptLabel(expanded)).toBe('/cc-gitflow-regulator:finish-feature')
+  expect(promptLabel('fix <b>the</b>\n  thing')).toBe('fix the thing')
+  expect(promptLabel('x'.repeat(100))).toHaveLength(60)
 })
 
 test('a step for a turn never seen starting changes nothing', () => {
