@@ -134,6 +134,12 @@ for (const surface of ['terminal', 'desktop'] as const) {
     // no live-only rows, no longer running.
     await ui.press({ key: 'scrub-older' })
     const third = await drawnText(ui)
+    // The Turns tab, meanwhile, heads with the live window, unmarked past
+    // numbers being the one thing it must not show; back to Window, still t3.
+    await ui.press({ key: 'tab-turns' })
+    expect(await drawnText(ui)).toContain('8.0k / 200.0k')
+    await ui.press({ key: 'tab-window' })
+    expect(await drawnText(ui)).toContain('sum 63.0k of 63.0k used')
     expect(third).toContain('63.0k / 200.0k (32%) · test-model')
     expect(third).toMatch(/past · \d\d:\d\d · \+20\.0k · third/)
     expect(third).not.toContain('running')

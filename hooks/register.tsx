@@ -145,7 +145,8 @@ const pushShift = ($: EngineInterface, shift: Shift) =>
 //   - isForced:  log a shift even when nothing moved
 //   - captureTurnId: file the window under this turn (T5c, window-history.ts).
 //     Bound when the measurement is queued, since by the time it runs the
-//     next turn may have started. Only the after-turn count sets it.
+//     next turn may have started. Only the session.measure hook sets it
+//     (after a turn, or mid-turn when a tick moved the context).
 type MeasureOptions = { isForced?: boolean; captureTurnId?: string }
 
 const measure = async (
@@ -636,7 +637,10 @@ export const register: Register = (on, options) => {
     const view = await read($, tab)
     const ledger = await read($, turns)
     const history = await read($, windows)
-    const past = scrubbed(history, await read($, scrub)) // undefined: live (2b)
+    // The past turn on view, or undefined for live (2b). Only the Window tab
+    // scrubs; the Turns tab's header always shows the live window, since
+    // its own "past ·" label is in the Window tab alone.
+    const past = view === 'window' ? scrubbed(history, await read($, scrub)) : undefined
     const shown = past ?? snap // whose header numbers and badges to draw
     const table = past ? windowTable(past) : buildTable(snap.breakdown, tally) //             3
     const rows = visibleRows(table, key => open[key] === true)
