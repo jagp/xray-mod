@@ -4,13 +4,14 @@ import type { EngineInterface, Register, UiOpenResult } from 'claude-code'
 import type { Row, Shift, Snapshot } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
-import { columnBadges, COUNT_MODES, sourceHref, toCountMode } from './display'
+import { clockTime, columnBadges, COUNT_MODES, sourceHref, toCountMode } from './display'
 import type { CountMode } from './display'
 import type { Row as AttributionRow } from './attribution'
 import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { apply, INITIAL, isOverViewport } from './viewport-model'
+import { captureWindow, recordWindow, scrubbed, scrubLabel, sealWindows, stepScrub, windowTable } from './window-history'
 import type { Intent, ViewportProps } from './viewport-model'
 
 export const PANE = 'xray-mod'
@@ -31,6 +32,10 @@ const expanded = atom({ plugin: 'xray-mod', key: 'expanded' } as const, {})
 const turns = atom({ plugin: 'xray-mod', key: 'turns' } as const, [])
 // Which tab the pane shows: the window's table or the turn ledger (T5b).
 const tab = atom({ plugin: 'xray-mod', key: 'tab' } as const, 'window')
+// The window as it stood at each recent turn (window-history.ts), and which
+// one the Window tab shows: null for the live window (T5c).
+const windows = atom({ plugin: 'xray-mod', key: 'windows' } as const, [], { shape: 'windows-1' })
+const scrub = atom({ plugin: 'xray-mod', key: 'scrub' } as const, null)
 
 // The tally's total size in chars: what the ledger diffs to find what a step added.
 const totalChars = (tally: Readonly<Record<string, { chars: number }>>): number =>
@@ -136,11 +141,19 @@ export const summarize = (rows: Row[]): string =>
 const pushShift = ($: EngineInterface, shift: Shift) =>
   update($, log, list => [...list, shift].slice(-LOG_SIZE))
 
+// How a measurement is run beyond its detail and cause:
+//   - isForced:  log a shift even when nothing moved
+//   - captureTurnId: file the window under this turn (T5c, window-history.ts).
+//     Bound when the measurement is queued, since by the time it runs the
+//     next turn may have started. Only the session.measure hook sets it
+//     (after a turn, or mid-turn when a tick moved the context).
+type MeasureOptions = { isForced?: boolean; captureTurnId?: string }
+
 const measure = async (
   $: EngineInterface,
   detail: 'summary' | 'full',
   cause: string,
-  isForced = false,
+  { isForced = false, captureTurnId }: MeasureOptions = {},
 ) => {
   const usage = await $.session.usage({ breakdown: detail })
   const b = usage.context.breakdown
@@ -178,6 +191,26 @@ const measure = async (
   }
   await update($, snapshot, () => next)
 
+  // File this window under its turn (T5c): the table as the pane would draw
+  // it now, folded small. Its own failure must not cost the shift log below.
+  if (captureTurnId) {
+    await quietly(async () => {
+      const { tally } = await read($, attribution)
+      const ledgerIds = (await read($, turns)).map(turn => turn.turnId)
+      const window = captureWindow(buildTable(next.breakdown, tally), {
+        turnId: captureTurnId,
+        at,
+        detail,
+        model: next.model,
+        total: next.total,
+        max: next.max,
+        percent: next.percent,
+        isSealed: false,
+      })
+      await update($, windows, list => recordWindow(list, window, ledgerIds))
+    })
+  }
+
   const changes = summarize(rows)
   if (changes !== '' || isForced) {
     await pushShift($, { at, cause, changes: changes || 'no change' })
@@ -196,14 +229,17 @@ const settledDetail = () => detailOf(countMode)
 // Main-thread tool calls since the last measurement, named for the shift log.
 const causes: string[] = []
 
+// Run `job` after every measurement queued so far, failures swallowed.
+const later = (job: () => Promise<unknown>) => {
+  queue = queue.then(job).then(() => {}, () => {})
+}
+
 const enqueue = (
   $: EngineInterface,
   detail: 'summary' | 'full',
   cause: string,
-  isForced = false,
-) => {
-  queue = queue.then(() => measure($, detail, cause, isForced)).catch(() => {})
-}
+  options: MeasureOptions = {},
+) => later(() => measure($, detail, cause, options))
 
 // Switch the count mode, used by /xray-mod-count and the pane's count button:
 //   1. measure now in the new mode, and wait for it, so the pane's table and
@@ -213,7 +249,7 @@ const enqueue = (
 //      module and register() reads the new mode
 // Measuring first matters: after the reload this module's queue starts over.
 const setCountMode = async ($: EngineInterface, mode: CountMode) => {
-  enqueue($, detailOf(mode), `count mode → ${mode}`, true) //                   1
+  enqueue($, detailOf(mode), `count mode → ${mode}`, { isForced: true }) //     1
   await queue
   await $.config.set({ key: 'xray-mod.countMode', value: mode }) //            2
 }
@@ -509,19 +545,41 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  // After each main turn, when the context fill moved: the exact count.
-  // Rate-limit and cost ticks fire this too; a full count there would be waste.
-  on('session.measure', ($, e, next) => {
+  // After each main turn, when the context fill moved: the exact count, and
+  // the turn's window (T5c), filed under the ledger's newest turn (the
+  // ledger is $.state, so a reload mid-turn keeps it). Rate-limit and cost
+  // ticks fire this too; a full count there would be waste. A rate-limit
+  // tick that also moved the context mid-turn files the turn so far, which
+  // its after-turn count replaces.
+  //   1. find the turn, guarded: this hook has no .catch, and a failed read
+  //      must not cost the count
+  //   2. queue the count, the turn bound now (the next may start first)
+  on('session.measure', async ($, e, next) => {
     if (e.changed.includes('context')) {
-      enqueue($, settledDetail(), causes.splice(0).join(', ') || 'turn end')
+      let captureTurnId: string | undefined
+      await quietly(async () => { //                                              1
+        captureTurnId = (await read($, turns)).at(-1)?.turnId
+      })
+      enqueue($, settledDetail(), causes.splice(0).join(', ') || 'turn end', { captureTurnId }) // 2
     }
 
     return next(e)
   })
 
+  // A main-loop compaction: count again, then seal the windows of every
+  // completed turn (window-history.ts#sealWindows), so a count after the
+  // compaction can't refile one as its compacted self. The seal is queued
+  // behind the counts, so a pending after-turn count lands first. A turn
+  // still running (auto-compaction mid-turn) stays open for its own end.
   on('session.compact', async ($, e, next) => {
     const done = await next(e)
-    if (!e.agentId) enqueue($, 'summary', `compaction (${e.trigger})`, true)
+    if (!e.agentId) {
+      enqueue($, 'summary', `compaction (${e.trigger})`, { isForced: true })
+      later(async () => {
+        const completed = (await read($, turns)).filter(turn => turn.durationMs !== undefined).map(turn => turn.turnId)
+        await update($, windows, list => sealWindows(list, completed))
+      })
+    }
 
     return done
   }).catch(($, e, next) => next(e))
@@ -545,6 +603,10 @@ export const register: Register = (on, options) => {
   //   1. header: used / max (percent) · model, then autocompact + count toggle
   //   2. tabs (T5b): Window | Turns, the one in view kept in the `tab` atom
   //   Window tab:
+  //   2b. the scrub bar (T5c): step back through past turns' windows
+  //      (window-history.ts) and return to live; a past turn draws its
+  //      stored table, header numbers and badges in place of the live ones,
+  //      and the deferred rows and shift log (live only) give way to a note
   //   3. the two-column table (T5), rebuilt on every redraw from the stored
   //      snapshot's breakdown slice + the live tally (no engine count here):
   //        - column badges follow the snapshot's own detail, not the setting,
@@ -561,7 +623,8 @@ export const register: Register = (on, options) => {
   //   Turns tab:
   //   3. the ledger's turns, newest first, each title a Button that opens the
   //      turn's step table (ledger.ts line pieces, the same /xray-mod-turns
-  //      prints); open state in `expanded`, keyed "turn/<turnId>"
+  //      prints); open state in `expanded`, keyed "turn/<turnId>"; an open
+  //      turn with a stored window has a button that shows it in Window
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Link } = $.ui.resolve(e)
     const snap = await read($, snapshot)
@@ -573,10 +636,18 @@ export const register: Register = (on, options) => {
     const open = await read($, expanded)
     const view = await read($, tab)
     const ledger = await read($, turns)
-    const table = buildTable(snap.breakdown, tally) //                                         3
+    const history = await read($, windows)
+    // The past turn on view, or undefined for live (2b). Only the Window tab
+    // scrubs; the Turns tab's header always shows the live window, since
+    // its own "past ·" label is in the Window tab alone.
+    const past = view === 'window' ? scrubbed(history, await read($, scrub)) : undefined
+    const shown = past ?? snap // whose header numbers and badges to draw
+    const table = past ? windowTable(past) : buildTable(snap.breakdown, tally) //             3
     const rows = visibleRows(table, key => open[key] === true)
     const width = fitLabelWidth(e.props.bodyColumns)
-    const badges = columnBadges(snap.detail === 'full' ? 'exact' : 'estimate')
+    const badges = columnBadges(shown.detail === 'full' ? 'exact' : 'estimate')
+    const columns = e.props.bodyColumns
+    const scrubTo = (turnId: string | null) => update($, scrub, () => turnId)
     const toggle = (key: string) => update($, expanded, all => ({ ...all, [key]: !all[key] }))
 
     // One table row: a toggle, a linked item, or a plain line.
@@ -607,17 +678,30 @@ export const register: Register = (on, options) => {
     }
     const deferred = snap.rows.filter(row => row.kind === 'deferred')
 
-    // The Window tab: the table, the deferred rows, the shift log.
-    const windowView = (
+    // The scrub bar (2b): "◂ older" steps back a turn (from live, to the
+    // newest snapshot); "newer ▸" steps forward, and past the newest returns
+    // to live, as "live" does at once. Each button shows only when it moves.
+    const pastIndex = past ? history.indexOf(past) : -1
+    const scrubBar = history.length === 0 ? null : (
       <Box flexDirection="column">
-        {headerLines('tokens', badges, width).map((line, index) => (
-          <Text key={`head-${index}`} bold={index === 0} dimColor={index === 1}>
-            {line}
-          </Text>
-        ))}
-        {rows.map(drawRow)}
-        <Text dimColor>{sumLine(table, fmt)}</Text>
+        <Box>
+          {(past ? pastIndex > 0 : true) && (
+            <Button key="scrub-older" label="◂ older" onPress={() => scrubTo(stepScrub(history, past?.turnId ?? null, 'older'))} />
+          )}
+          {past && <Button key="scrub-newer" label="newer ▸" onPress={() => scrubTo(stepScrub(history, past.turnId, 'newer'))} />}
+          {past && <Button key="scrub-live" label="live" onPress={() => scrubTo(null)} />}
+          {!past && <Text dimColor> live window</Text>}
+        </Box>
+        {past && <Text bold>{scrubLabel(history, ledger, past, fmt, columns)}</Text>}
+      </Box>
+    )
 
+    // What only the live window shows: the deferred rows and the shift log
+    // (neither is stored per turn). A past turn shows a note in their place.
+    const liveOnly = past ? (
+      <Text dimColor>{fitLine('Deferred rows and shifts show in the live window.', columns)}</Text>
+    ) : (
+      <Box flexDirection="column">
         {deferred.map(row => (
           <Text key={row.name} dimColor>
             □ {row.name.padEnd(22)} {fmt(row.tokens).padStart(7)} (outside window)
@@ -628,15 +712,35 @@ export const register: Register = (on, options) => {
         {shifts.length === 0 && <Text dimColor>None yet.</Text>}
         {[...shifts].reverse().map((s, i) => (
           <Text key={`${s.at}-${i}`} dimColor={!!s.agentId}>
-            {new Date(s.at).toTimeString().slice(0, 5)} {s.cause} → {s.changes}
+            {clockTime(s.at)} {s.cause} → {s.changes}
           </Text>
         ))}
       </Box>
     )
 
+    // The Window tab: the scrub bar, the table, then the live-only rows.
+    const windowView = (
+      <Box flexDirection="column">
+        {scrubBar}
+        {headerLines('tokens', badges, width).map((line, index) => (
+          <Text key={`head-${index}`} bold={index === 0} dimColor={index === 1}>
+            {line}
+          </Text>
+        ))}
+        {rows.map(drawRow)}
+        <Text dimColor>{sumLine(table, fmt)}</Text>
+        {liveOnly}
+      </Box>
+    )
+
     // The Turns tab: newest turn first; an open turn shows its step table.
     // Lines are cut to the pane's width (ledger.ts#fitLine) rather than wrapped.
-    const columns = e.props.bodyColumns
+    // A turn with a stored window ends with a button that shows it (T5c).
+    const hasWindow = (turnId: string) => history.some(one => one.turnId === turnId)
+    const showWindow = async (turnId: string) => {
+      await scrubTo(turnId)
+      await update($, tab, () => 'window')
+    }
     const turnsView = (
       <Box flexDirection="column">
         {ledger.length === 0 && <Text dimColor>No turns yet: the ledger starts with the next turn.</Text>}
@@ -653,6 +757,9 @@ export const register: Register = (on, options) => {
               <Text key={`${key}/${position}`}>{stepLine(turn, position, fmt, columns)}</Text>
             )),
             <Text key={`${key}/total`} dimColor>{totalLine(turn, fmt)}</Text>,
+            ...(hasWindow(turn.turnId)
+              ? [<Button key={`${key}/window`} label="window at this turn" onPress={() => showWindow(turn.turnId)} />]
+              : []),
           ]
         })}
       </Box>
@@ -661,7 +768,7 @@ export const register: Register = (on, options) => {
     return (
       <Box flexDirection="column">
         <Text bold>
-          {fmt(snap.total)} / {fmt(snap.max)} ({snap.percent}%) · {snap.model}
+          {fmt(shown.total)} / {fmt(shown.max)} ({shown.percent}%) · {shown.model}
         </Text>
         <Box>
           <Text dimColor>

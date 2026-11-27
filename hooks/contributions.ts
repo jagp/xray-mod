@@ -52,6 +52,7 @@ export type Node = {
   active: number
   calls: number
   isInferred: boolean // some of `active` was linked by arrival order (`~`)
+  isRest?: boolean //   a stored snapshot's folded remainder (window-history.ts#windowTable)
   children: Node[]
 }
 

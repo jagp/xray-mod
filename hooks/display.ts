@@ -8,6 +8,9 @@ export type CountMode = 'estimate' | 'exact'
 
 export const COUNT_MODES: readonly CountMode[] = ['estimate', 'exact']
 
+// A timestamp as the pane shows it: local "HH:MM" (the shift log, the scrub bar).
+export const clockTime = (at: number): string => new Date(at).toTimeString().slice(0, 5)
+
 // Read the setting defensively: anything unexpected falls back to estimate,
 // the mode that costs nothing.
 export const toCountMode = (value: unknown): CountMode => (value === 'exact' ? 'exact' : 'estimate')

@@ -22,6 +22,8 @@ import { CHARS_PER_TOKEN } from './contributions'
 export const TURN_CAP = 20
 // How much of a turn's prompt it keeps, to tell turns apart.
 const PROMPT_CHARS = 60
+// What stands in for the prompt of a turn that had none (a continuation).
+export const CONTINUATION = '(continuation)'
 
 // Apply `change` to the turn with this id; a turn we never saw start (the mod
 // loaded mid-turn) is left alone rather than invented.
@@ -150,7 +152,7 @@ export const fitLine = (line: string, width = Infinity): string =>
 export const turnTitle = (turn: TurnEntry, marker = '▸', width = Infinity): string => {
   const seconds = turn.durationMs === undefined ? 'running' : `${(turn.durationMs / 1000).toFixed(1)}s`
 
-  return fitLine(`${marker} ${seconds} · ${turn.reason ?? '…'} · ${turn.prompt || '(continuation)'}`, width)
+  return fitLine(`${marker} ${seconds} · ${turn.reason ?? '…'} · ${turn.prompt || CONTINUATION}`, width)
 }
 
 // One step: its usage, what it added, its wall time (request sent to

@@ -82,6 +82,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(before).toContain('▸ Skills')
     expect(before).not.toContain('namesmith')
     expect(before).toContain('sum 53.0k of 53.0k used')
+    // No turn has run, so no window is stored: no scrub bar (T5c).
+    expect(before).not.toContain('live window')
+    expect(before).not.toContain('◂ older')
     // The badge line: /xrm measured in the default exact mode, so static says exact.
     expect(before).toContain(headerLines('tokens', columnBadges('exact'))[1])
 
