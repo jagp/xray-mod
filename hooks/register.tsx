@@ -9,7 +9,7 @@ import type { CountMode } from './display'
 import type { Row as AttributionRow } from './attribution'
 import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
-import { completeTurn, finishStep, formatLedger, startStep, startTurn, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
+import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { apply, INITIAL, isOverViewport } from './viewport-model'
 import type { Intent, ViewportProps } from './viewport-model'
 
@@ -635,20 +635,22 @@ export const register: Register = (on, options) => {
     )
 
     // The Turns tab: newest turn first; an open turn shows its step table.
+    // Lines are cut to the pane's width (ledger.ts#fitLine) rather than wrapped.
+    const columns = e.props.bodyColumns
     const turnsView = (
       <Box flexDirection="column">
         {ledger.length === 0 && <Text dimColor>No turns yet: the ledger starts with the next turn.</Text>}
         {[...ledger].reverse().flatMap(turn => {
           const key = `turn/${turn.turnId}`
           const isOpen = open[key] === true
-          const title = <Button key={key} plain label={turnTitle(turn, isOpen ? '▾' : '▸')} onPress={() => toggle(key)} />
+          const title = <Button key={key} plain label={turnTitle(turn, isOpen ? '▾' : '▸', columns)} onPress={() => toggle(key)} />
           if (!isOpen) return [title]
 
           return [
             title,
-            <Text key={`${key}/head`} bold dimColor>{STEP_HEAD}</Text>,
+            <Text key={`${key}/head`} bold dimColor>{fitLine(STEP_HEAD, columns)}</Text>,
             ...turn.steps.map((_, position) => (
-              <Text key={`${key}/${position}`}>{stepLine(turn, position, fmt)}</Text>
+              <Text key={`${key}/${position}`}>{stepLine(turn, position, fmt, columns)}</Text>
             )),
             <Text key={`${key}/total`} dimColor>{totalLine(turn, fmt)}</Text>,
           ]

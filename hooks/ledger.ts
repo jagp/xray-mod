@@ -138,24 +138,33 @@ export const STEP_HEAD =
   `${'step'.padEnd(6)}${'uncached'.padStart(9)}${'write'.padStart(8)}${'read'.padStart(8)}` +
   `${'out'.padStart(7)}${'added'.padStart(8)}${'time'.padStart(7)}  tools`
 
+// Cut a line to `width` columns, ending in "…" when anything was dropped, so
+// a narrow pane shows one row per line instead of wrapping. The command
+// passes no width and keeps every line whole.
+export const fitLine = (line: string, width = Infinity): string =>
+  line.length <= width ? line : `${line.slice(0, Math.max(0, width - 1))}…`
+
 // A turn's one-line title: "▸ 12.4s · answer · fix the thing". The marker is
 // the caller's: ▸ / ▾ in the pane, where the title opens and closes the turn.
-export const turnTitle = (turn: TurnEntry, marker = '▸'): string => {
+// The prompt is the part a narrow pane cuts.
+export const turnTitle = (turn: TurnEntry, marker = '▸', width = Infinity): string => {
   const seconds = turn.durationMs === undefined ? 'running' : `${(turn.durationMs / 1000).toFixed(1)}s`
 
-  return `${marker} ${seconds} · ${turn.reason ?? '…'} · ${turn.prompt || '(continuation)'}`
+  return fitLine(`${marker} ${seconds} · ${turn.reason ?? '…'} · ${turn.prompt || '(continuation)'}`, width)
 }
 
 // One step: its usage, what it added, its wall time (request sent to
-// response read), and the tools it asked for.
-export const stepLine = (turn: TurnEntry, position: number, fmt: (n: number) => string): string => {
+// response read), and the tools it asked for. The tool list is last, so it
+// is the part a narrow pane cuts.
+export const stepLine = (turn: TurnEntry, position: number, fmt: (n: number) => string, width = Infinity): string => {
   const step = turn.steps[position]
   if (!step) return ''
   const added = addedTokens(turn, position)
   const addedCell = (added === undefined ? '—' : `+${fmt(added)}`).padStart(8)
   const time = (step.endedAt === undefined ? '—' : `${((step.endedAt - step.startedAt) / 1000).toFixed(1)}s`).padStart(7)
+  const line = `${String(step.index).padEnd(6)}${usageCells(step.usage, fmt)}${addedCell}${time}  ${step.tools.join(', ')}`
 
-  return `${String(step.index).padEnd(6)}${usageCells(step.usage, fmt)}${addedCell}${time}  ${step.tools.join(', ')}`.trimEnd()
+  return fitLine(line.trimEnd(), width)
 }
 
 // The turn's usage summed over its steps.
