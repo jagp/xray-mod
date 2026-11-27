@@ -96,6 +96,42 @@ export type TurnEntry = {
   tallyAtEnd?: number // the tally's chars when the turn completed
 }
 
+// --- T5c turn snapshots (hooks/window-history.ts) ----------------------------
+
+// One item of a stored table group, as a tuple to keep 20 turns of it small:
+// [label, static, active, calls, isInferred (1) or not (0)].
+export type WindowItem = [string, number, number, number, 0 | 1]
+
+// One top-level row of the two-column table (contributions.ts#Node), with
+// its items. Past WINDOW_ITEM_CAP items, the rest are folded into `rest`
+// so the group's sums still hold.
+export type WindowGroup = {
+  key: string
+  label: string
+  static: number
+  active: number
+  calls: number
+  isInferred: boolean
+  items: WindowItem[]
+  rest?: { count: number; static: number; active: number; calls: number }
+}
+
+// The window as it stood at the end of one main-loop turn: the built table,
+// plus the header numbers the pane shows above it.
+export type WindowSnapshot = {
+  turnId: string
+  at: number
+  detail: 'summary' | 'full'
+  model: string
+  total: number //   the window's tokens, as the header shows them
+  max: number
+  percent: number
+  used: number //    the table's own total, which its columns sum to
+  scale: number //   contributions.ts#Table.scale
+  isFinal: boolean // the after-turn count landed; later counts leave it be
+  groups: WindowGroup[]
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'xray-mod': {
@@ -110,6 +146,11 @@ declare module 'claude-code' {
       turns: TurnEntry[]
       // Which tab the main pane shows (T5b).
       tab: 'window' | 'turns'
+      // One window snapshot per recent turn, oldest first (T5c).
+      // Shaped: register.tsx tags it ('windows-1').
+      windows: Shaped<WindowSnapshot[]>
+      // The turn the Window tab shows, or null for the live window (T5c).
+      scrub: string | null
     }
   }
 }
