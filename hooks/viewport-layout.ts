@@ -1,6 +1,6 @@
 // viewport-layout.ts: what a viewport shows, laid out into the rows it draws
-// (T6). The hooks lay a document out once per width (register.tsx keeps the
-// result), then hand the Client (viewport.tsx) only the slice in view.
+// (T6). The hooks lay a document out once per width (viewport-host.ts keeps
+// the result), then hand the Client (viewport.tsx) only the slice in view.
 //
 // A document is a title and a list of sections; each section has an optional
 // heading and a body in one of three modes:
@@ -93,16 +93,19 @@ const markdownRows = (lines: string[], width: number): LineRow[] => {
 //   2. text gets what is left after the gutter and its " │ "
 //   3. each section: its heading (bold), then its body by mode; an empty
 //      body shows a dim "(empty)"
+// A line break, Unix or Windows.
+const LINE_END = /\r?\n/
+
 export const layout = (document: ViewDocument, width: number): Layout => {
   const columns = width > 0 ? width : FALLBACK_WIDTH
-  const longest = Math.max(0, ...document.sections.filter(one => one.mode === 'code').map(one => one.body.split('\n').length))
+  const longest = Math.max(0, ...document.sections.filter(one => one.mode === 'code').map(one => one.body.split(LINE_END).length))
   const gutterWidth = longest > 0 ? String(longest).length : 0 //                     1
   const textWidth = Math.max(1, columns - (gutterWidth > 0 ? gutterWidth + GUTTER_GAP : 0)) // 2
 
   const rows = document.sections.flatMap((section): LineRow[] => { //                3
     const head: LineRow[] = section.heading ? [{ gutter: '', text: cut(section.heading, textWidth), style: 'heading' }] : []
     if (section.body.trim() === '') return [...head, { gutter: '', text: EMPTY, style: 'dim' }]
-    const lines = section.body.replace(/\t/g, '  ').split('\n')
+    const lines = section.body.replace(/\t/g, '  ').split(LINE_END) // a Windows "\r\n" too: no "\r" reaches a row
     const body: LineRow[] =
       section.mode === 'code' ? lines.map((line, index) => ({ gutter: String(index + 1), text: cut(line, textWidth) }))
       : section.mode === 'markdown' ? markdownRows(lines, textWidth)

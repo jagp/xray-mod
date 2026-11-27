@@ -20,6 +20,13 @@ test('code is numbered and cut, never wrapped', () => {
   expect(rowText(rows[0]!, gutterWidth)).toBe(' 1 │ line 1 xxxxxxxx')
 })
 
+test('Windows line ends break lines like plain ones and never reach a row', () => {
+  for (const mode of ['code', 'text', 'markdown'] as const) {
+    const { rows } = layout({ title: 'f', sections: [{ mode, body: 'one\r\ntwo' }] }, 40)
+    expect(rows.map(row => row.text)).toEqual(['one', 'two'])
+  }
+})
+
 test('text wraps to the width and has no gutter when nothing is code', () => {
   const { rows, gutterWidth } = layout({ title: 't', sections: [{ mode: 'text', body: 'one two three four five six' }] }, 10)
   expect(gutterWidth).toBe(0)
