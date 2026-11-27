@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, UiOpenResult } from 'claude-code'
 
-import type { Row, Shift, Snapshot } from '../types'
+import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
 import { clockTime, columnBadges, COUNT_MODES, sourceHref, toCountMode } from './display'
@@ -11,6 +11,7 @@ import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRow
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { cachedViewport, laidOut, nextState, sliceProps } from './viewport-host'
+import { noteDocument, stepDocument, stepRows } from './step-content'
 import { rowText } from './viewport-layout'
 import type { ViewDocument } from './viewport-layout'
 import { INITIAL, isOverViewport, titleBar } from './viewport-model'
@@ -39,6 +40,8 @@ const tab = atom({ plugin: 'xray-mod', key: 'tab' } as const, 'window')
 // one the Window tab shows: null for the live window (T5c).
 const windows = atom({ plugin: 'xray-mod', key: 'windows' } as const, [], { shape: 'windows-1' })
 const scrub = atom({ plugin: 'xray-mod', key: 'scrub' } as const, null)
+// The step whose rows the Turns tab shows in a viewport, or null (T6).
+const stepView = atom({ plugin: 'xray-mod', key: 'stepView' } as const, null)
 
 // The tally's total size in chars: what the ledger diffs to find what a step added.
 const totalChars = (tally: Readonly<Record<string, { chars: number }>>): number =>
@@ -171,6 +174,48 @@ export const DEMO_DOCUMENT: ViewDocument = {
 // pointer's row is relative to what the pane shows, so we need it to find the
 // row in the pane's full tree (viewport-model.ts#isOverViewport).
 let demoPaneOffset = 0
+
+// --- The Turns tab's step viewport (T6) ------------------------------------
+// One viewport, under the step line it opens from, over that step's rows.
+const STEP_KEY = 'step'
+const STEP_HEIGHT = 12
+// Why a step's "added" can exceed what its viewport shows.
+const STEP_NOTE = '"added" also counts engine injections the transcript does not list.'
+// The main pane's rows above either tab's own: the header, the autocompact
+// and count row, the tabs, a blank (the 'Pane' ui.render hook, below).
+const PANE_HEAD_ROWS = 4
+// The main pane's tree row where the open step viewport's body starts, set
+// as the pane draws (undefined: none open), and the pane's scroll offset as
+// last passed through ui.scroll: the wheel routing's two inputs.
+let stepBodyTop: number | undefined
+let mainPaneOffset = 0
+
+// Where a step ends: the next step's start anchor, or the turn's end for its
+// last step (undefined while the turn runs).
+const stepEnd = (turn: TurnEntry, position: number): string | undefined =>
+  turn.steps[position + 1]?.startUuid ?? turn.endUuid
+
+// A step's rows as a document (step-content.ts explains the two reads):
+//   1. no start anchor: the step ran before anchors were kept
+//   2. every row since its start, and (once it has one) since its end
+//   3. either read denied, or failing: the rows are gone (compaction, rewind)
+//   4. the difference is the step's own
+const readStep = async ($: EngineInterface, turn: TurnEntry, position: number): Promise<ViewDocument> => {
+  const step = turn.steps[position]
+  const title = `step ${step?.index ?? position} · what it added`
+  if (!step?.startUuid) return noteDocument(title, 'Not recorded: this step ran before xray-mod kept its anchors.') // 1
+  const gone = noteDocument(title, 'No longer in the transcript: compacted or rewound since.')
+  try {
+    const sinceStart = await $.session.messages({ after: step.startUuid }) //                                     2
+    const end = stepEnd(turn, position)
+    const sinceEnd = end === undefined ? undefined : await $.session.messages({ after: end })
+    if (!Array.isArray(sinceStart) || (sinceEnd !== undefined && !Array.isArray(sinceEnd))) return gone //       3
+
+    return stepDocument(title, stepRows(sinceStart, sinceEnd)) //                                                 4
+  } catch {
+    return gone
+  }
+}
 
 export const fmt = (n: number): string =>
   Math.abs(n) >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
@@ -657,6 +702,28 @@ export const register: Register = (on, options) => {
     return done
   }).catch(($, e, next) => next(e))
 
+  // The main pane's wheel: over the open step viewport's body (Turns tab),
+  // a person's tick scrolls the viewport and the pane stays put; anywhere
+  // else the pane scrolls as usual, and we remember where it went.
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    const state = (await read($, viewports))[STEP_KEY] ?? INITIAL
+    const isOnViewport =
+      e.origin.kind === 'person' &&
+      e.pointer !== undefined &&
+      stepBodyTop !== undefined &&
+      !state.collapsed &&
+      (await read($, tab)) === 'turns' &&
+      isOverViewport(mainPaneOffset, e.pointer.row, stepBodyTop, STEP_HEIGHT)
+    if (isOnViewport) {
+      await applyToViewport($, STEP_KEY, { type: 'scroll', by: e.by })
+
+      return {}
+    }
+    mainPaneOffset = e.offset
+
+    return next(e)
+  })
+
   // The opener: a live percentage pill beside the footer's mode labels.
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     const { Box, Button } = $.ui.resolve(e)
@@ -699,7 +766,8 @@ export const register: Register = (on, options) => {
   //      prints); open state in `expanded`, keyed "turn/<turnId>"; an open
   //      turn with a stored window has a button that shows it in Window
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Link } = $.ui.resolve(e)
+    const elements = $.ui.resolve(e)
+    const { Box, Text, Button, Link } = elements
     const snap = await read($, snapshot)
     const shifts = await read($, log)
 
@@ -814,35 +882,57 @@ export const register: Register = (on, options) => {
       await scrubTo(turnId)
       await update($, tab, () => 'window')
     }
-    const turnsView = (
-      <Box flexDirection="column">
-        {ledger.length === 0 && <Text dimColor>No turns yet: the ledger starts with the next turn.</Text>}
-        {[...ledger].reverse().flatMap(turn => {
-          const key = `turn/${turn.turnId}`
-          const isOpen = open[key] === true
-          const title = <Button key={key} plain label={turnTitle(turn, isOpen ? '▾' : '▸', columns)} onPress={() => toggle(key)} />
-          if (!isOpen) return [title]
+    // A step line opens (or closes) that step's rows in a viewport beneath
+    // it (T6); one step at a time, kept in the `stepView` atom.
+    const openStep = await read($, stepView)
+    const isStepOpen = (turnId: string, position: number) => openStep?.turnId === turnId && openStep.position === position
+    const pickStep = (turnId: string, position: number) =>
+      update($, stepView, () => (isStepOpen(turnId, position) ? null : { turnId, position }))
+    const { lastUuid } = await read($, attribution)
+    // The open step's viewport, its document read from the transcript
+    // (readStep) only when its anchors or the width change (viewport-host.ts).
+    const stepViewport = async (turn: TurnEntry, position: number) => {
+      const end = stepEnd(turn, position) ?? `open:${lastUuid ?? ''}` // a running step grows
+      const entry = await laidOut(STEP_KEY, `${turn.turnId}/${position}/${end}`, columns, STEP_HEIGHT, () => readStep($, turn, position))
+      const state = (await read($, viewports))[STEP_KEY] ?? INITIAL
 
-          return [
-            title,
-            <Text key={`${key}/head`} bold dimColor>{fitLine(STEP_HEAD, columns)}</Text>,
-            ...turn.steps.map((_, position) => (
-              <Text key={`${key}/${position}`}>{stepLine(turn, position, fmt, columns)}</Text>
-            )),
-            <Text key={`${key}/total`} dimColor>{totalLine(turn, fmt)}</Text>,
-            ...(hasWindow(turn.turnId)
-              ? [<Button key={`${key}/window`} label="window at this turn" onPress={() => showWindow(turn.turnId)} />]
-              : []),
-          ]
-        })}
-      </Box>
-    )
+      return drawViewport($, elements, e.surface, STEP_KEY, sliceProps(entry, state))
+    }
 
+    // The Turns tab's rows, top to bottom, each one drawn row (lines are
+    // cut to width), so the open step viewport's place in the pane is its
+    // index here plus the PANE_HEAD_ROWS above the tab: the wheel needs it.
+    const turnRows: JSX.Element[] = []
+    stepBodyTop = undefined
+    if (ledger.length === 0) turnRows.push(<Text key="no-turns" dimColor>No turns yet: the ledger starts with the next turn.</Text>)
+    for (const turn of [...ledger].reverse()) {
+      const key = `turn/${turn.turnId}`
+      const isOpen = open[key] === true
+      turnRows.push(<Button key={key} plain label={turnTitle(turn, isOpen ? '▾' : '▸', columns)} onPress={() => toggle(key)} />)
+      if (!isOpen) continue
+      turnRows.push(<Text key={`${key}/head`} bold dimColor>{fitLine(STEP_HEAD, columns)}</Text>)
+      for (const [position] of turn.steps.entries()) {
+        const isPicked = isStepOpen(turn.turnId, position)
+        turnRows.push(
+          <Button key={`${key}/${position}`} plain label={stepLine(turn, position, fmt, columns, isPicked ? '▾ ' : '▸ ')} onPress={() => pickStep(turn.turnId, position)} />,
+        )
+        if (!isPicked) continue
+        stepBodyTop = PANE_HEAD_ROWS + turnRows.length + 1 // under the viewport's title row
+        turnRows.push(await stepViewport(turn, position))
+        turnRows.push(<Text key={`${key}/${position}/note`} dimColor>{fitLine(STEP_NOTE, columns)}</Text>)
+      }
+      turnRows.push(<Text key={`${key}/total`} dimColor>{fitLine(totalLine(turn, fmt), columns)}</Text>)
+      if (hasWindow(turn.turnId)) {
+        turnRows.push(<Button key={`${key}/window`} label="window at this turn" onPress={() => showWindow(turn.turnId)} />)
+      }
+    }
+    const turnsView = <Box flexDirection="column">{turnRows}</Box>
+
+    // The pane's head: PANE_HEAD_ROWS rows (header, autocompact + count,
+    // tabs, a blank), the header cut to width so it stays one row.
     return (
       <Box flexDirection="column">
-        <Text bold>
-          {fmt(shown.total)} / {fmt(shown.max)} ({shown.percent}%) · {shown.model}
-        </Text>
+        <Text bold>{fitLine(`${fmt(shown.total)} / ${fmt(shown.max)} (${shown.percent}%) · ${shown.model}`, columns)}</Text>
         <Box>
           <Text dimColor>
             {snap.autoCompactAt ? `autocompact at ${fmt(snap.autoCompactAt)}` : 'autocompact off'} ·{' '}

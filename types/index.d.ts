@@ -156,6 +156,9 @@ declare module 'claude-code' {
       windows: Shaped<WindowSnapshot[]>
       // The turn the Window tab shows, or null for the live window (T5c).
       scrub: string | null
+      // The one step whose rows the Turns tab shows in a viewport (T6), by
+      // its turn and its position in the turn's steps; null for none.
+      stepView: { turnId: string; position: number } | null
     }
   }
 }

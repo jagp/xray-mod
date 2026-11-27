@@ -169,14 +169,15 @@ export const turnTitle = (turn: TurnEntry, marker = '▸', width = Infinity): st
 
 // One step: its usage, what it added, its wall time (request sent to
 // response read), and the tools it asked for. The tool list is last, so it
-// is the part a narrow pane cuts.
-export const stepLine = (turn: TurnEntry, position: number, fmt: (n: number) => string, width = Infinity): string => {
+// is the part a narrow pane cuts. `marker` leads the step's number: the
+// pane's ▸ / ▾, where the line opens the step's rows (register.tsx).
+export const stepLine = (turn: TurnEntry, position: number, fmt: (n: number) => string, width = Infinity, marker = ''): string => {
   const step = turn.steps[position]
   if (!step) return ''
   const added = addedTokens(turn, position)
   const addedCell = (added === undefined ? '—' : `+${fmt(added)}`).padStart(8)
   const time = (step.endedAt === undefined ? '—' : `${((step.endedAt - step.startedAt) / 1000).toFixed(1)}s`).padStart(7)
-  const line = `${String(step.index).padEnd(6)}${usageCells(step.usage, fmt)}${addedCell}${time}  ${step.tools.join(', ')}`
+  const line = `${`${marker}${step.index}`.padEnd(6)}${usageCells(step.usage, fmt)}${addedCell}${time}  ${step.tools.join(', ')}`
 
   return fitLine(line.trimEnd(), width)
 }
