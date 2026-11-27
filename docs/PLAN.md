@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T5c done; Checkpoint B (human review) pending; T6 next.
+Status: T0–T6 done; Checkpoint B (human review) pending; T7 next.
 
 ## Overview
 
@@ -148,9 +148,30 @@ evidence, at the owner's call to move forward:
 with per-step usage; human review.
 
 ### Phase 3: Viewport, finished
-- [ ] **T6 · Viewport** (M). text / code / markdown modes, gutter,
+- [x] **T6 · Viewport** (M). text / code / markdown modes, gutter,
   collapse/expand, port paging, mobile fallback. Also picks up T5b's
   deferred part: a step row opens a viewport on what that step added.
+  Done: `hooks/viewport-layout.ts` (pure) lays a document of sections out
+  into one-row rows: code cut and numbered, text and markdown wrapped,
+  markdown with bold headings, `•` bullets, dim fences and quotes.
+  `hooks/viewport-host.ts` caches each open viewport's layout per width;
+  a scroll or toggle intent is answered with the next slice (`{ props }`)
+  and stored. The `▾`/`▸` marker toggles. Mobile and vscode (no `Client`)
+  draw the slice as rows with page, collapse and copy buttons (the old
+  fallback never drew: `'Client' in elements` holds on mobile too). In
+  Turns, a step line opens one viewport (state key `stepView`) on that
+  step's rows, read with `$.session.messages({ after })` between anchors
+  the ledger now keeps (`startUuid` per step, `endUuid` per turn, from the
+  stored row's uuid); the wheel over it scrolls it.
+  Deviations: `[⤢]` is dropped until T7 (Checkpoint A said fix it in T6;
+  its only job was a toast). A step's "added" counts injections the
+  transcript doesn't list, so the viewport may show less; a note says so.
+  The demo command stays, now a fixture for the three modes.
+  Known gaps: engine anchoring ("listed or not") is stubbed in the test
+  kit, so the step cut needs a live check; a cached step keeps its rows
+  after a compaction until the width changes; the autocompact/count row
+  is not width-fitted, so at very narrow widths the wheel's row count can
+  be off by one. Not live-checked.
 - [ ] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
   Escape closes.
 - [ ] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
