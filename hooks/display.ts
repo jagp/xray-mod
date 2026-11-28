@@ -45,6 +45,20 @@ export const columnBadges = (mode: CountMode): { static: string; active: string 
   active: '≈ char÷4',
 })
 
+// The autocompact text in the pane's head, fitted to the `room` its row has
+// once the count button (and the cell between them) is drawn (register.tsx,
+// the pane head). Two tiers, never cut inside the number (a cut "967…"
+// misreads as a number):
+//   1. the long form, "autocompact at 967.0k" ("autocompact off")
+//   2. a short form, "auto 967.0k" ("auto off")
+//   3. nothing, when even that won't fit: the count button keeps the row
+// `at`: the threshold already formatted (fmt), or undefined when off.
+export const autocompactText = (at: string | undefined, room: number): string => {
+  const forms = at === undefined ? ['autocompact off', 'auto off'] : [`autocompact at ${at}`, `auto ${at}`]
+
+  return forms.find(form => form.length <= room) ?? ''
+}
+
 // Long paths share their beginnings (every rules file starts
 // C:\Users\...\.claude\rules), so cutting from the right hides the part that
 // differs. Keep the tail instead: the last `segments` parts, prefixed "…".

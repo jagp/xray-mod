@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { clockTime, columnBadges, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
+import { autocompactText, clockTime, columnBadges, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 
 test('the active column is never labelled exact', () => {
   expect(columnBadges('exact')).toEqual({ static: 'exact', active: '≈ char÷4' })
@@ -49,4 +49,16 @@ test('the shift log as a document: newest first, a line each', () => {
     `${clockTime(60_000)} Bash → Messages +2.0k`,
     `${clockTime(0)} opened → Messages +1.0k`,
   ])
+})
+
+test('the autocompact text fits the room the count button leaves, never cut mid-number', () => {
+  // room = what the row has left once the count button and the gap are drawn
+  expect(autocompactText('967.0k', 40)).toBe('autocompact at 967.0k')
+  expect(autocompactText('967.0k', 21)).toBe('autocompact at 967.0k')
+  expect(autocompactText('967.0k', 20)).toBe('auto 967.0k')
+  expect(autocompactText('967.0k', 11)).toBe('auto 967.0k')
+  expect(autocompactText('967.0k', 10)).toBe('')
+  expect(autocompactText(undefined, 15)).toBe('autocompact off')
+  expect(autocompactText(undefined, 14)).toBe('auto off')
+  expect(autocompactText(undefined, 7)).toBe('')
 })
