@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { apply, clampOffset, INITIAL, isOverViewport, keyToIntent, titleBar } from './viewport-model'
+import { apply, clampOffset, dragTarget, INITIAL, isOverViewport, keyToIntent, PAN_STEP, titleBar } from './viewport-model'
 
 // 500 lines through a 12-row window: the last valid offset is 488.
 const TOTAL = 500
@@ -57,4 +57,24 @@ test('a wheel tick counts as on the viewport only over its body rows', () => {
   expect(isOverViewport(2, 0, 3, HEIGHT)).toBe(false) // tree row 2: title row
   expect(isOverViewport(2, 1, 3, HEIGHT)).toBe(true) //  tree row 3: first body row
   expect(isOverViewport(2, 13, 3, HEIGHT)).toBe(false) // tree row 15: below it
+})
+
+test('left/right pan by PAN_STEP columns from where the view sits; apply keeps it in range', () => {
+  // Panned 10 columns in, with at most 20 to pan (the widest cut line).
+  const at = { offset: 0, collapsed: false, column: 10 }
+  const pan = (key: string) => {
+    const intent = keyToIntent(key, HEIGHT, TOTAL, at.column)
+    return intent ? apply(at, intent, TOTAL, HEIGHT, 20).column : null
+  }
+  expect(pan('right')).toBe(10 + PAN_STEP)
+  expect(pan('left')).toBe(10 - PAN_STEP)
+  expect(apply(at, { type: 'pan', to: -5 }, TOTAL, HEIGHT, 20).column).toBe(0) //  never left of the start
+  expect(apply(at, { type: 'pan', to: 99 }, TOTAL, HEIGHT, 20).column).toBe(20) // never past the widest line
+  expect(apply(at, { type: 'pan', to: 99 }, TOTAL, HEIGHT).column).toBe(0) //     nothing cut: nothing to pan
+})
+
+test('a drag pans by the distance moved, against its direction (content follows the pointer)', () => {
+  // Down at x 30 with the view at column 4: moving left 6 shows 6 more on the right.
+  expect(dragTarget({ x: 30, column: 4 }, 24)).toBe(10)
+  expect(dragTarget({ x: 30, column: 4 }, 32)).toBe(2)
 })

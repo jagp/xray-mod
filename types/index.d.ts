@@ -63,7 +63,7 @@ export type Ledger = {
 // One source:item's running total of what it put into the window.
 export type Tally = { source: Source; item: string; chars: number; calls: number; isInferred: boolean }
 
-export type ViewportState = { offset: number; collapsed: boolean }
+export type ViewportState = { offset: number; collapsed: boolean; column?: number } // column: the sideways pan (viewport-model.ts)
 
 // --- T5a turn ledger (hooks/ledger.ts) ---------------------------------------
 
@@ -162,6 +162,8 @@ declare module 'claude-code' {
       // Bumped by each pop-out (T7), so an open pop-out pane draws again
       // with the document just popped; the document itself is module memory.
       popout: number
+      // How far the Turns tab's lines are panned sideways (lines.tsx).
+      linesPan: number
     }
   }
 }

@@ -22,10 +22,14 @@ export type Section = { heading?: string; mode: Mode; body: string }
 export type ViewDocument = { title: string; sections: Section[] }
 
 // One drawn row: the gutter's text (a line number, or '' for none), the
-// row's text, and how to draw it.
-export type LineRow = { gutter: string; text: string; style?: 'heading' | 'dim' }
+// row's text, and how to draw it. A row that is cut rather than wrapped
+// (code, a fenced line) also keeps its whole line in `full`, so the view
+// can pan sideways along it (viewport-host.ts#sliceProps); `full` stays
+// hook-side and never reaches the Client.
+export type LineRow = { gutter: string; text: string; style?: 'heading' | 'dim'; full?: string }
 
-export type Layout = { rows: LineRow[]; gutterWidth: number }
+// textWidth: the columns a row's text gets once the gutter is paid for.
+export type Layout = { rows: LineRow[]; gutterWidth: number; textWidth: number }
 
 // What a row costs past the gutter's digits: " │ " between gutter and text.
 export const GUTTER_GAP = 3
@@ -34,6 +38,9 @@ const FALLBACK_WIDTH = 80
 const EMPTY = '(empty)'
 
 const cut = (line: string, width: number) => line.slice(0, width)
+
+// A cut row: the part that fits, and the whole line to pan along.
+const cutRow = (line: string, width: number): Pick<LineRow, 'text' | 'full'> => ({ text: cut(line, width), full: line })
 
 // Word-wrap one line to `width`: greedy by words, a word longer than the
 // width broken across rows. Continuation rows start with `indent`; an empty
@@ -71,9 +78,9 @@ const markdownRows = (lines: string[], width: number): LineRow[] => {
   return lines.flatMap((line): LineRow[] => {
     if (/^\s*```/.test(line)) {
       isFenced = !isFenced
-      return [{ gutter: '', text: cut(line, width), style: 'dim' }]
+      return [{ gutter: '', ...cutRow(line, width), style: 'dim' }]
     }
-    if (isFenced) return [{ gutter: '', text: cut(line, width), style: 'dim' }]
+    if (isFenced) return [{ gutter: '', ...cutRow(line, width), style: 'dim' }]
     const heading = /^#{1,6}\s+(.*)$/.exec(line)
     if (heading) return wrap(heading[1] ?? '', width).map(text => ({ gutter: '', text, style: 'heading' }))
     const bullet = /^(\s*)[-*]\s+(.*)$/.exec(line)
@@ -107,14 +114,14 @@ export const layout = (document: ViewDocument, width: number): Layout => {
     if (section.body.trim() === '') return [...head, { gutter: '', text: EMPTY, style: 'dim' }]
     const lines = section.body.replace(/\t/g, '  ').split(LINE_END) // a Windows "\r\n" too: no "\r" reaches a row
     const body: LineRow[] =
-      section.mode === 'code' ? lines.map((line, index) => ({ gutter: String(index + 1), text: cut(line, textWidth) }))
+      section.mode === 'code' ? lines.map((line, index) => ({ gutter: String(index + 1), ...cutRow(line, textWidth) }))
       : section.mode === 'markdown' ? markdownRows(lines, textWidth)
       : lines.flatMap(line => wrap(line, textWidth).map(text => ({ gutter: '', text })))
 
     return [...head, ...body]
   })
 
-  return { rows, gutterWidth }
+  return { rows, gutterWidth, textWidth }
 }
 
 // The document as plain text, for the copy control: each heading, then its

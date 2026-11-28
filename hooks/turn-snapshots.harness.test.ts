@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { pressRow } from './lines.kit'
 import { PANE } from './register'
 
 // T5c check, end to end through the engine's test kit: each turn's window is
@@ -168,8 +169,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
     // From the Turns tab: an open turn's button shows its window in Window.
     await ui.press({ key: 'tab-turns' })
-    await ui.press({ key: 'turn/t1' })
-    await ui.press({ key: 'turn/t1/window' })
+    await pressRow(ui, 'turn/t1')
+    await pressRow(ui, 'turn/t1/window')
     expect(await drawnText(ui)).toContain('sum 23.0k of 23.0k used')
     expect(await drawnText(ui)).toMatch(/past · \d\d:\d\d · read the plan/)
     await ui.unmount()

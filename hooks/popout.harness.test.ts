@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { pressRow } from './lines.kit'
 import { DEMO_DOCUMENT, DEMO_PANE, POP_PANE } from './register'
 import { documentText, layout } from './viewport-layout'
 import { titleBar } from './viewport-model'
@@ -61,13 +62,13 @@ test("T7 a second pop-out replaces the first pane's document", async ($, on) => 
   await readThenAnswer(kit, $)
   const ui = await kit.mount('mobile') // the fallback's "open" button
   await ui.press({ key: 'tab-turns' })
-  await ui.press({ key: 'turn/t1' })
-  await ui.press({ key: 'turn/t1/0' })
+  await pressRow(ui, 'turn/t1')
+  await pressRow(ui, 'turn/t1/0')
   await ui.press({ key: 'step/open' })
   const pop = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: POP_PANE, props: paneProps(80) })
   expect(await shown(pop)).toContain('Read · input')
 
-  await ui.press({ key: 'turn/t1/1' })
+  await pressRow(ui, 'turn/t1/1')
   await ui.press({ key: 'step/open' })
   const text = await shown(pop) // the same pane, drawn again
   expect(text).toContain('The plan has **20** lines.')
@@ -101,8 +102,8 @@ const popOutRead = async ($: Parameters<TestBody>[0], kit: Awaited<ReturnType<ty
 
   const ui = await kit.mount('mobile')
   await ui.press({ key: 'tab-turns' })
-  await ui.press({ key: 'turn/t1' })
-  await ui.press({ key: 'turn/t1/0' })
+  await pressRow(ui, 'turn/t1')
+  await pressRow(ui, 'turn/t1/0')
   await ui.press({ key: 'step/open' })
   await ui.unmount()
 
