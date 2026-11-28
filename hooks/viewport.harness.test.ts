@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { DEMO_DOCUMENT, DEMO_PANE } from './register'
 import { documentText, layout } from './viewport-layout'
-import { titleBar } from './viewport-model'
+import { PAN_STEP, titleBar } from './viewport-model'
 
 // T1 checks a-f (finished in T6), end to end through the engine's test kit:
 // the demo pane's hooks (register.tsx), the viewport Client module
@@ -137,3 +137,36 @@ test('T6 viewport on mobile: no Client, the same slice as rows, page buttons', a
   expect(toasts.join(' ')).toContain('Copied')
   await ui.unmount()
 })
+
+// Sideways pan (Checkpoint B: cut lines had no way to be read). At 40
+// columns the demo's code lines run past the text width, so the view pans:
+// ←/→ by PAN_STEP once a click has focused it, or a drag on the body.
+// Line 500, "demo line 500: ···|", panned 8 columns reads "e 500: ···|".
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`viewport pan on ${surface}: arrow keys and a drag move the cut lines sideways`, async ($) => {
+    const ui = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: DEMO_PANE, props: { ...paneProps, bodyColumns: 40 } })
+    await ui.key({ key: 'end', in: KEY }) // the last page: code lines
+    expect(await drawnText(ui)).toContain('500 │ demo line 500:')
+
+    // Keys: right pans PAN_STEP in, left back to the start (never past it).
+    await ui.key({ key: 'right', in: KEY })
+    expect(await drawnText(ui)).toContain(`500 │ ${'demo line 500:'.slice(PAN_STEP)}`)
+    await ui.key({ key: 'left', in: KEY })
+    await ui.key({ key: 'left', in: KEY })
+    expect(await drawnText(ui)).toContain('500 │ demo line 500:')
+
+    // A drag: down on a body row, move left by PAN_STEP, up. The content
+    // follows the pointer; the title row stays as it was.
+    await ui.pointer({ type: 'down', x: 20, y: 3, button: 'left', in: KEY })
+    await ui.pointer({ type: 'move', x: 20 - PAN_STEP, y: 3, button: 'left', in: KEY })
+    await ui.pointer({ type: 'up', x: 20 - PAN_STEP, y: 3, button: 'left', in: KEY })
+    const dragged = await drawnText(ui)
+    expect(dragged).toContain(`500 │ ${'demo line 500:'.slice(PAN_STEP)}`)
+    expect(dragged).toContain('▾ demo')
+
+    // A move with no button held (a hover after the up) pans nothing.
+    await ui.pointer({ type: 'move', x: 0, y: 3, in: KEY })
+    expect(await drawnText(ui)).toContain(`500 │ ${'demo line 500:'.slice(PAN_STEP)}`)
+    await ui.unmount()
+  })
+}
