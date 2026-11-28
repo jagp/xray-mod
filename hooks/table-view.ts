@@ -42,6 +42,18 @@ export const CLOSE_ROW_AFTER = 8
 export const fitLabelWidth = (columns: number): number =>
   Math.min(60, Math.max(20, columns - 2 * CELL_WIDTH - TAIL_WIDTH))
 
+// The name column a person dragged to (T8b), as drawn:
+//   1. none stored (null): auto, fitted to the pane (fitLabelWidth)
+//   2. a stored width: kept whatever the pane's width, but held to 8..60
+//      (clampLabelWidth), so a name still shows and the numbers aren't
+//      stranded. Clamped here, when drawn, so a value stored before a
+//      bound changed still draws.
+export const labelWidthFor = (stored: number | null, columns: number): number =>
+  stored === null ? fitLabelWidth(columns) : clampLabelWidth(stored) //  1, 2
+
+// A name width held to 8..60; also what a divider drag posts (lines-model.ts#pointerStep).
+export const clampLabelWidth = (width: number): number => Math.min(60, Math.max(8, width))
+
 // Flatten the table into the rows to draw:
 //   1. every group, in the table's own order
 //   2. under an open group, its items (largest first, as buildTable sorted them),
