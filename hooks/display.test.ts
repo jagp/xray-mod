@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { columnBadges, pathTail, resolveHref, toCountMode, toJumpTarget } from './display'
+import { clockTime, columnBadges, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 
 test('the active column is never labelled exact', () => {
   expect(columnBadges('exact')).toEqual({ static: 'exact', active: '≈ chars÷4' })
@@ -37,4 +37,16 @@ test('an unexpected jump target falls back to os', () => {
   expect(toJumpTarget('vscode')).toBe('vscode')
   expect(toJumpTarget('Explorer')).toBe('os')
   expect(toJumpTarget(undefined)).toBe('os')
+})
+
+test("the shift log as a document: newest first, another loop's shifts marked", () => {
+  const document = shiftDocument([
+    { at: 0, cause: 'opened', changes: 'Messages +1.0k' },
+    { at: 60_000, cause: 'Bash', changes: 'Messages +2.0k', agentId: 'agent-1' },
+  ])
+  expect(document.sections).toHaveLength(1)
+  expect(document.sections[0]?.body.split('\n')).toEqual([
+    `agent · ${clockTime(60_000)} Bash → Messages +2.0k`,
+    `${clockTime(0)} opened → Messages +1.0k`,
+  ])
 })
