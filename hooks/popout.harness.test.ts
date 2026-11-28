@@ -133,6 +133,11 @@ test("T7 a huge document pops out within the engine's tree bounds; copy and clos
   expect(text).toMatch(/… \d+ more rows: copy has them all/)
   expect(JSON.stringify(await pop.drawn()).length).toBeLessThan(100_000)
 
+  // Its close and copy sit a cell apart (the terminal draws Buttons touching).
+  const buttonRow = (await pop.findAll({ type: 'Box' })).find(box =>
+    box.children.some(child => (child as { props?: { label?: string } }).props?.label === 'close'))
+  expect(buttonRow?.props.gap).toBe(1)
+
   // Its copy holds the whole document; its close closes this pane.
   await pop.press({ key: 'pop/copy' })
   expect(copies.at(-1)).toContain(`3000: ${'y'.repeat(94)}`)

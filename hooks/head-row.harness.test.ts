@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
 import { PANE } from './register'
 import { settle } from './step-view.kit'
@@ -6,8 +7,9 @@ import { settle } from './step-view.kit'
 // The narrow-pane fixes (Checkpoint B), pinned on the drawn tree:
 //   1. the autocompact text is fitted to the room the count button leaves
 //      (display.ts#autocompactText), one row on every surface (maxLines)
-//   2. the rows of Buttons are a cell apart (gap={1}): the tabs, the
-//      autocompact row, the scrub bar
+//   2. the rows of Buttons are a cell apart (gap={1}): the tabs and the
+//      autocompact row (the scrub bar: turn-snapshots.harness.test.ts; the
+//      pop-out's close/copy: popout.harness.test.ts)
 // The kit hands out the tree, not a painting, so this pins the props that
 // make the drawing; how a terminal paints them is checked live.
 
@@ -28,7 +30,7 @@ type Found = { type: string; key: string | undefined; props: Record<string, unkn
 const boxHolding = (boxes: Found[], label: string) =>
   boxes.find(box => box.children.some(child => (child as Found | undefined)?.props?.label === label))
 
-const mountAt = async ($: Parameters<Parameters<typeof test>[1]>[0], surface: 'terminal' | 'mobile', columns: number) => {
+const mountAt = async ($: Parameters<TestBody>[0], surface: 'terminal' | 'mobile', columns: number) => {
   await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns } })
   await settle()
 
@@ -38,23 +40,34 @@ const mountAt = async ($: Parameters<Parameters<typeof test>[1]>[0], surface: 't
   })
 }
 
-// [columns, what the autocompact Text reads ('' : not drawn)]. The count
-// button reads "count: exact" (12, so 16 framed) and the gap is 1.
-const CASES: [number, string][] = [
-  [80, 'autocompact at 967.0k'],
-  [38, 'autocompact at 967.0k'], // room 21: the long form just fits
-  [37, 'auto 967.0k'],
-  [35, 'auto 967.0k'], // the owner's narrow pane
-  [28, 'auto 967.0k'], // room 11
-  [27, ''], //           room 10: the button keeps the row
+// [count mode, threshold (undefined: off), columns, what the autocompact
+// Text reads ('' : not drawn)]. The count button reads "count: exact" (16
+// framed) or "count: estimate" (19 framed), and the gap is 1, so the
+// label's length moves every threshold.
+const CASES: [('exact' | 'estimate'), number | undefined, number, string][] = [
+  ['exact', 967_000, 80, 'autocompact at 967.0k'],
+  ['exact', 967_000, 38, 'autocompact at 967.0k'], // room 21: the long form just fits
+  ['exact', 967_000, 37, 'auto 967.0k'],
+  ['exact', 967_000, 35, 'auto 967.0k'], //            the owner's narrow pane
+  ['exact', 967_000, 28, 'auto 967.0k'], //            room 11
+  ['exact', 967_000, 27, ''], //                       room 10: the button keeps the row
+  ['estimate', 967_000, 41, 'autocompact at 967.0k'], // room 21
+  ['estimate', 967_000, 40, 'auto 967.0k'],
+  ['estimate', 967_000, 31, 'auto 967.0k'], //         room 11
+  ['estimate', 967_000, 30, ''],
+  ['exact', undefined, 32, 'autocompact off'], //      room 15
+  ['exact', undefined, 31, 'auto off'],
+  ['exact', undefined, 24, ''], //                     room 7
 ]
 
-for (const [columns, expected] of CASES) {
-  test(`at ${columns} columns the autocompact text reads "${expected}", never a cut number`, async ($, on) => {
+for (const [countMode, threshold, columns, expected] of CASES) {
+  const name = `${countMode}, autocompact ${threshold === undefined ? 'off' : 'on'}, ${columns} columns: the text reads "${expected}", never a cut number`
+  test(name, { options: { countMode } }, async ($, on) => {
     on('command.register', () => ({ value: { command: 'xrm' } }))
     on('ui.open', () => ({ value: { isPlaced: true } }))
     on('clock.now', () => ({ value: 0 }))
-    on('session.usage', () => ({ value: { context: { window: 1_000_000, tokens: 53_000, percent: 5, breakdown: BREAKDOWN } } as never }))
+    const breakdown = { ...BREAKDOWN, autoCompactThreshold: threshold }
+    on('session.usage', () => ({ value: { context: { window: 1_000_000, tokens: 53_000, percent: 5, breakdown } } as never }))
     const ui = await mountAt($, 'terminal', columns)
 
     const texts = (await ui.findAll({ type: 'Text' })) as Found[]
