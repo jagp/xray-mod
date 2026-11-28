@@ -194,7 +194,8 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   T5c gap did not fire this time (one trial: a race, not proof it's gone).
 - T8 links and T8c wheel, 2026-11-28: pass. Owner ratified T8's default
   call the other way: "change it to claudectl" (plugin.json default now
-  `claudectl`; `os` stays selectable). Title-bar link deferral: unanswered.
+  `claudectl`; `os` stays selectable). Title-bar link deferral: resolved 2026-11-28,
+  owner: "move it" (to T10).
 - Row 6 passes (2026-11-28, owner's /compact, his word "pass"): the last turn before
   compaction kept its pre-compaction window; the compaction was not filed against it.
   All six rows plus T7, T8 links and T8c pass: Checkpoint B is done.
@@ -261,7 +262,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   whether the focus request is refused, and what the main pane does while
   the pop-out shows.
 - [x] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
-  (default `os`), title-bar link. Started early: `display.ts#sourceHref`
+  (default `claudectl` since Checkpoint B; title-bar link moved to T10). Started early: `display.ts#sourceHref`
   builds the tui-dashboard's `claudectl://open/...` address (else `file://`)
   and memory-file rows use it. Skills and agents need their file found
   first (T10, T13).
@@ -280,7 +281,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   `jumpTarget: claudectl` restores them. Resolved 2026-11-28 at
   Checkpoint B: the owner chose claudectl ("change it to claudectl"),
   now the default. The title-bar
-  link is deferred to T10: no viewport document has a source file yet
+  link moves to T10 (owner, 2026-11-28: "move it"): no viewport document has a source file yet
   (the demo, a step, a note), and a link would widen the title row's
   21-column floor and draw plain on desktop (non-`https:`).
 - [ ] **T8b · Resizable columns** (M). Drag a column divider, as the pane's
