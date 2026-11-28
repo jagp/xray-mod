@@ -5,13 +5,16 @@ import type { Gesture, LinesProps } from './lines-model'
 import { keyToPan } from './viewport-model'
 
 // A block of one-row lines that pans sideways: the Turns tab's turn titles
-// and step lines (register.tsx#drawLines). Dumb like viewport.tsx: each draw
+// and step lines, and the Window tab's table (register.tsx#drawLines).
+// Dumb like viewport.tsx: each draw
 //   1. binds the key listener: ←/→ post a pan from the column drawn
 //   2. binds the pointer listener: a click posts the line's press, a drag
-//      posts pans (lines-model.ts#pointerStep decides which)
+//      posts pans, or, from the table's divider, a new name width; a click
+//      on the divider posts auto (lines-model.ts#pointerStep decides which)
 //   3. draws each line from the panned column, cut to this region's width,
 //      so one line stays one row (the hooks count rows: stepBodyTop)
-// The hooks keep the column (the `linesPan` atom) and run the presses.
+// The hooks keep the column (the `linesPan` or `tablePan` atom) and the
+// name width (`labelWidth`), and run the presses.
 const Lines: ClientModule<LinesProps, Gesture | null> = (props, surface) => {
   const { Box, Text } = surface.elements
   const width = surface.columns > 0 ? surface.columns : 200 // 0 before the first layout

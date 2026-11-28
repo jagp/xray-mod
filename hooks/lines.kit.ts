@@ -1,5 +1,5 @@
-// lines.kit.ts: test helpers for the Turns tab's line blocks (lines.tsx).
-// On terminal and desktop a turn title or step line is a row inside a
+// lines.kit.ts: test helpers for the line blocks (lines.tsx): the Turns tab's and the Window table's.
+// On terminal and desktop a turn title, step line or table row is a row inside a
 // lines Client, not a Button, so a test reaches it the way a person does:
 //   - pressRow: click the row whose press id is `press` (down then up, no
 //     move: lines-model.ts#pointerStep calls that a click); where no Client
@@ -66,5 +66,5 @@ export const drawnText = async (ui: Mounted): Promise<string> =>
 export const linesKeys = async (ui: Mounted): Promise<string[]> => (await linesClients(ui)).map(client => client.key)
 
 // A found Client that is a viewport (viewport.tsx), not a block of lines:
-// a Turns tab now always draws lines Clients, so a test counting viewports filters.
+// both tabs now draw lines Clients, so a test counting viewports filters.
 export const isViewport = (found: Found): boolean => String(found.props.module).endsWith('viewport.tsx')
