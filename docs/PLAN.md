@@ -27,9 +27,9 @@ snapshots of the window at any past turn.
 - **Counting mode** is a `countMode` setting plus an in-pane toggle, always
   signposted by a badge (`≈ estimate` / `exact · API`) and last-count time.
 - **Jump-to-definition** goes through one `resolveHref(path, line, target)`
-  chosen by a `jumpTarget` setting (default `os`, a `file:///` URL).
-  `claudectl` (the tui-dashboard's Explorer address) is built too; `vscode`
-  is a declared stub that links as `os`. The settings panel is deferred.
+  chosen by a `jumpTarget` setting (default `claudectl`, the tui-dashboard's
+  Explorer address; owner's call at Checkpoint B). `os` (a `file:///` URL)
+  is built too; `vscode` is a declared stub that links as `os`. The settings panel is deferred.
 - **Per-turn data** comes from `turn.start` / `turn.complete` brackets and
   `turn.step`, whose resolved response carries each request's `usage`
   (uncached / cache-write / cache-read input, output).
@@ -147,6 +147,58 @@ evidence, at the owner's call to move forward:
 
 **Checkpoint B:** table matches /context; toggle visible; turn ledger agrees
 with per-step usage; human review.
+Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
+- T6 step viewport opens on the step's own rows. Lines cut at the right
+  edge without wrapping (the step table, turn titles, the viewport title
+  `▾ s… [-] [open] [copy]`), and the wheel scrolls vertically only, so the
+  cut columns can't be reached.
+- Narrow pane, "technically accurate, but with issues": the
+  `autocompact at …` text wraps one word per row beside the count button
+  (the unfitted row noted under T6); the header and step-table head lose
+  their right side; the tabs draw touching (`[ Window ][ Turns (2) ]`).
+- Page buttons not seen (expected on the terminal, which draws the
+  `Client` with no page buttons; the fallback pages only a long document).
+- T7 pop-out: first reported as not observed (no second pane, no toast).
+  A later screenshot of the Shifts `[open]` shows it working: the pop-out
+  opens as a second tab (`Context | shifts`) in the same pane frame, not
+  docked beside it, with `[ close ][ copy ]` and the whole 12-entry log.
+  So it was likely missed, not missing. Then confirmed (2026-11-28):
+  Escape closes it, `[ close ]` closes it, and a step viewport's `[open]`
+  opens its own tab. T7 passes; the close/copy buttons draw touching.
+- Wide pane (~75 cols) draws cleanly, except the badge row runs together
+  (`≈ est.≈ chars÷4`: a 9-wide badge in a 9-wide cell) and the tabs touch.
+- Owner's call for cut lines: scroll sideways, ideally shift+wheel. The
+  engine's `ui.scroll` carries vertical `by` and no modifiers, and a
+  `Client`'s pointer events carry no wheel, so shift+wheel can't reach a
+  mod on this build; a `Client` gets drag and (focused) left/right keys.
+  Owner chose both (2026-11-28): drag to pan and ←/→ keys, which means
+  moving the cut lines into a `Client`, as T8b does for the table.
+- Row 3 (ledger vs per-step usage), 2026-11-28: passes. The header
+  (196.2k) equals /context's total; in a 6-step turn each step's cache
+  read equals the step before's whole input (uncached + write + read),
+  within 0.1k: 183.8→183.9, 185.1→185.0, 187.2→187.3, 188.4, 190.0.
+- Rows 1–2 (table vs /context; count toggle), 2026-11-28: pass. The
+  toggle shows, flips and reloads the mod. Same-moment Window tab, in
+  estimate mode, against /context: Skills 49.9k, MCP 1.2k, Memory 4.3k,
+  Agents 2.9k equal; the active column sums to 106.1k = /context's
+  Messages. The rest differ by exactly what the shift log's exact↔estimate
+  entries measured: System tools +533 and MCP server instructions +312
+  (40.9k vs 40.0k), deferred MCP tools +9.8k (454.3k vs 444.5k),
+  deferred system tools +688 (36.4k vs 35.8k); so the header reads 205.3k
+  against 204.3k. Exact mode matches /context; estimate is labelled `≈ est.`.
+- Row 4 (scrub), 2026-11-28: passes, "no issue": older / newer / live
+  step through past turns; the oldest-turn button shift (audit finding 1)
+  didn't trip the owner.
+- Row 5 (queued prompt), 2026-11-28: passes. A prompt queued during a
+  file-read turn; both turns offer `window at this turn`. The known
+  T5c gap did not fire this time (one trial: a race, not proof it's gone).
+- T8 links and T8c wheel, 2026-11-28: pass. Owner ratified T8's default
+  call the other way: "change it to claudectl" (plugin.json default now
+  `claudectl`; `os` stays selectable). Title-bar link deferral: resolved 2026-11-28,
+  owner: "move it" (to T10).
+- Row 6 passes (2026-11-28, owner's /compact, his word "pass"): the last turn before
+  compaction kept its pre-compaction window; the compaction was not filed against it.
+  All six rows plus T7, T8 links and T8c pass: Checkpoint B is done.
 
 ### Phase 3: Viewport, finished
 - [x] **T6 · Viewport** (M). text / code / markdown modes, gutter,
@@ -210,7 +262,7 @@ with per-step usage; human review.
   whether the focus request is refused, and what the main pane does while
   the pop-out shows.
 - [x] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
-  (default `os`), title-bar link. Started early: `display.ts#sourceHref`
+  (default `claudectl` since Checkpoint B; title-bar link moved to T10). Started early: `display.ts#sourceHref`
   builds the tui-dashboard's `claudectl://open/...` address (else `file://`)
   and memory-file rows use it. Skills and agents need their file found
   first (T10, T13).
@@ -226,8 +278,10 @@ with per-step usage; human review.
   follow-up of 2026-11-15) to `file:///`, which opens the file in its
   default app, and which VS Code's integrated terminal turns into Quick
   Open (why the tui-dashboard built `claudectl://`); setting
-  `jumpTarget: claudectl` restores them. The title-bar
-  link is deferred to T10: no viewport document has a source file yet
+  `jumpTarget: claudectl` restores them. Resolved 2026-11-28 at
+  Checkpoint B: the owner chose claudectl ("change it to claudectl"),
+  now the default. The title-bar
+  link moves to T10 (owner, 2026-11-28: "move it"): no viewport document has a source file yet
   (the demo, a step, a note), and a link would widen the title row's
   21-column floor and draw plain on desktop (non-`https:`).
 - [ ] **T8b · Resizable columns** (M). Drag a column divider, as the pane's
