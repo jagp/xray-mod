@@ -16,7 +16,7 @@ import { pathTail } from './display'
 //            doesn't mean scrolling back up to its group row
 export type ViewRow = {
   kind: 'group' | 'item' | 'close'
-  key: string //          unique per row; also the Button key
+  key: string //          unique per row; also its press id and fallback Button key
   groupKey: string //     the group this row belongs to: what a toggle flips
   label: string //        memory files already cut to their path's tail
   source?: string //      a file the row came from, for a link (memory files)
@@ -144,7 +144,8 @@ export const formatRow = (row: ViewRow, fmt: (n: number) => string, labelWidth =
 // A deferred row (counted, but outside the window: a deferred tool's schema)
 // on the table's own grid: "□ " and its name in the name column, its tokens
 // in the static column, then "(outside window)" where the active column and
-// calls tail would be. The pane cuts it to its width (ledger.ts#fitLine).
+// calls tail would be. The pane pans it with the table, or, where nothing
+// pans (mobile, vscode), cuts it to its width (ledger.ts#fitLine).
 export const deferredLine = (name: string, tokens: number, fmt: (n: number) => string, labelWidth = LABEL_WIDTH): string =>
   `□ ${nameCell(name, '□ ', labelWidth)}${cell(tokens, fmt)} (outside window)`
 
