@@ -7,7 +7,7 @@ import { buildTable } from './contributions'
 import { autocompactText, columnBadges, COUNT_MODES, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
-import { deferredLine, fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
+import { deferredLine, fitLabelWidth, formatParts, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
@@ -49,6 +49,11 @@ const popout = atom({ plugin: 'xray-mod', key: 'popout' } as const, 0)
 // How far the Turns tab's lines are panned sideways (lines.tsx): one column
 // for every block of them, so the step table moves as one.
 const linesPan = atom({ plugin: 'xray-mod', key: 'linesPan' } as const, 0)
+// The Window tab's table, drawn in lines Clients too (T8b): how far it is
+// panned (a column of its own), and the name column's width a divider drag
+// set, null for auto (both clamped when drawn: table-view.ts#labelWidthFor).
+const tablePan = atom({ plugin: 'xray-mod', key: 'tablePan' } as const, 0)
+const labelWidth = atom({ plugin: 'xray-mod', key: 'labelWidth' } as const, null)
 
 // The tally's total size in chars: what the ledger diffs to find what a step added.
 const totalChars = (tally: Readonly<Record<string, { chars: number }>>): number =>
@@ -180,13 +185,20 @@ const wheelScrollsViewport = async (
 const drawsClientHere = (elements: Elements, surface: Surface, key: string): elements is Extract<Elements, { Client: unknown }> =>
   drawsClient(surface) && 'Client' in elements && !faulted.has(`${surface}/${key}`)
 
-// The Turns tab's pressable lines, by press id, as the last draw made them.
-// A click in a lines Client arrives as a message (the ui.message hook in
-// register()), which runs the press found here, as a fallback Button's
-// onPress would. Each Turns draw fills it afresh.
+// The pressable lines of the tab in view (Turns: turn titles and step
+// lines; Window: group and closing rows), by press id, as the last draw
+// made them. A click in a lines Client arrives as a message (the
+// ui.message hook in register()), which runs the press found here, as a
+// fallback Button's onPress would. Every main-pane draw empties it and
+// fills it for its own tab, so a press left from the other tab can't run.
+// The ids can't collide: a table row's is its group's key (`skill`,
+// `agent#close`), a Turns line's starts `turn/`.
 const linePresses = new Map<string, () => unknown>()
 // The Client key every block of lines starts with: how ui.message tells them from viewports.
 const LINES_PREFIX = 'lines/'
+// The Window table's blocks start with this (inside LINES_PREFIX): their
+// pans go to `tablePan`, and only they carry a divider to resize.
+const TABLE_PREFIX = `${LINES_PREFIX}table/`
 
 // A block of lines (lines-model.ts#LineSpec) under the Client key `key`:
 //   - terminal / desktop: one lines.tsx Client, a row per line, drawn from
@@ -238,6 +250,11 @@ const drawBlocks = (elements: Elements, surface: Surface, prefix: string, items:
 
   return drawn
 }
+
+// The table's title line with its name|static divider shown (T8b): the cell
+// at `width`, the static column's first, is a space there (the column name
+// is right-aligned in its 9-wide cell), so a │ takes it without moving a column.
+const markDivider = (title: string, width: number): string => `${title.slice(0, width)}│${title.slice(width + 1)}`
 
 // The lines among the items: what the pan's reach is measured over (maxColumnOf).
 const linesOf = (items: readonly PaneItem[]): LineSpec[] => items.flatMap(item => ('line' in item ? [item.line] : []))
@@ -694,9 +711,13 @@ export const register: Register = (on, options) => {
   })
 
   // A Client posted (the engine takes one ui.message hook per plugin).
-  // A block of Turns lines (lines.tsx), by its key's LINES_PREFIX:
-  //   - pan: every block's column moves (the atom write redraws them all);
-  //     the far edge is clamped where the lines are drawn, which knows the width
+  // A block of lines (lines.tsx), by its key's LINES_PREFIX:
+  //   - pan: every block's column moves (the atom write redraws them all):
+  //     the table's (`tablePan`) for a TABLE_PREFIX block, else the Turns
+  //     tab's (`linesPan`); the far edge is clamped where the lines are
+  //     drawn, which knows the width
+  //   - width: the table's name column (`labelWidth`; null, auto),
+  //     clamped where it is drawn too (table-view.ts#labelWidthFor)
   //   - press: run what the last draw registered for that id (linePresses)
   // A viewport (viewport.tsx), from any pane, found by its Client key in
   // the viewport-host.ts cache:
@@ -707,8 +728,12 @@ export const register: Register = (on, options) => {
   on('ui.message', async ($, e, next) => {
     if (e.element.startsWith(LINES_PREFIX)) {
       const posted = e.data as LinesIntent
-      if (posted.type === 'pan') await update($, linesPan, () => Math.max(0, posted.to))
-      else if (posted.type === 'press') await linePresses.get(posted.press)?.()
+      // (Each atom named at its own update: the engine's scan lists what a module writes.)
+      const isTable = e.element.startsWith(TABLE_PREFIX)
+      if (posted.type === 'pan' && isTable) await update($, tablePan, () => Math.max(0, posted.to))
+      else if (posted.type === 'pan') await update($, linesPan, () => Math.max(0, posted.to))
+      else if (posted.type === 'width') await update($, labelWidth, () => posted.to)
+      else await linePresses.get(posted.press)?.()
 
       return {}
     }
@@ -1042,37 +1067,47 @@ export const register: Register = (on, options) => {
     const shown = past ?? snap // whose header numbers and badges to draw
     const table = past ? windowTable(past) : buildTable(snap.breakdown, tally) //             3
     const rows = visibleRows(table, key => open[key] === true)
-    const width = fitLabelWidth(e.props.bodyColumns)
-    const badges = columnBadges(shown.detail === 'full' ? 'exact' : 'estimate')
     const columns = e.props.bodyColumns
+    // The name column (T8b): as a divider drag left it, where the table is
+    // drawn in lines Clients; else (mobile, vscode, a faulted Client) the
+    // pane's fit, since nothing there can drag or reset it.
+    const isTablePannable = drawsClientHere(elements, e.surface, `${TABLE_PREFIX}0`)
+    const width = isTablePannable ? labelWidthFor(await read($, labelWidth), columns) : fitLabelWidth(columns)
+    const badges = columnBadges(shown.detail === 'full' ? 'exact' : 'estimate')
     const scrubTo = (turnId: string | null) => update($, scrub, () => turnId)
     const toggle = (key: string) => update($, expanded, all => ({ ...all, [key]: !all[key] }))
+    linePresses.clear() // filled again below, for the tab in view (Window rows, Turns lines)
 
-    // One table row: a toggle, a linked item, or a plain line.
-    const drawRow = (row: ViewRow) => {
-      if (row.hasChildren || row.kind === 'close') {
-        return <Button key={row.key} plain label={formatRow(row, fmt, width)} onPress={() => toggle(row.groupKey)} />
+    // One table row as an item (drawBlocks draws it):
+    //   1. a group with items, or a closing row: a line whose press flips
+    //      the group (its id is the row's key, the fallback Button's key)
+    //   2. a memory file on the terminal: a row the pane draws itself, its
+    //      name a Link that opens the file. Not a line: whether a Link in a
+    //      Client that holds the pointer still opens is unknown (LIVE-ONLY),
+    //      so these rows split the blocks and don't pan, until T9. The
+    //      remote surfaces open https: alone, so there the name is a line.
+    //   3. any other: a plain line, an item dim
+    const tableItem = (row: ViewRow): PaneItem => {
+      if (row.hasChildren || row.kind === 'close') { //                                 1
+        linePresses.set(row.key, () => toggle(row.groupKey))
+        return { line: { text: formatRow(row, fmt, width), press: row.key } }
       }
-      // Only the terminal opens a claudectl:// or file:// link; the remote
-      // surfaces open https: alone, so there the name stays plain text.
-      if (row.source && e.surface === 'terminal') {
+      if (row.source && e.surface === 'terminal') { //                                  2
         // Link only the name; its padding and the numbers stay plain text.
         const { marker, label, numbers } = formatParts(row, fmt, width)
         const name = label.trimEnd()
-        return (
-          <Box key={row.key}>
-            <Text dimColor>{marker}</Text>
-            <Link href={resolveHref(row.source, undefined, jumpTarget)} label={name} />
-            <Text dimColor>{label.slice(name.length)}{numbers}</Text>
-          </Box>
-        )
+        return {
+          element: (
+            <Box key={row.key}>
+              <Text dimColor>{marker}</Text>
+              <Link href={resolveHref(row.source, undefined, jumpTarget)} label={name} />
+              <Text dimColor>{label.slice(name.length)}{numbers}</Text>
+            </Box>
+          ),
+        }
       }
 
-      return (
-        <Text key={row.key} dimColor={row.kind === 'item'}>
-          {formatRow(row, fmt, width)}
-        </Text>
-      )
+      return { line: { text: formatRow(row, fmt, width), ...(row.kind === 'item' ? { dim: true as const } : {}) } } // 3
     }
     const deferred = snap.rows.filter(row => row.kind === 'deferred')
 
@@ -1114,29 +1149,40 @@ export const register: Register = (on, options) => {
       <Text dimColor>{fitLine('Deferred rows and shifts show in the live window.', columns)}</Text>
     ) : (
       <Box flexDirection="column">
-        {/* On the table's grid (table-view.ts#deferredLine), cut to the pane. */}
-        {deferred.map(row => (
-          <Text key={row.name} dimColor>
-            {fitLine(deferredLine(row.name, row.tokens, fmt, width), columns)}
-          </Text>
-        ))}
-
         <Text bold>{'\n'}Shifts</Text>
         {shiftLog}
       </Box>
     )
 
+    // The table (T8b), only while the Window tab shows, as items top to
+    // bottom, drawn in lines Clients (drawBlocks) that pan together and
+    // whose name|static divider drags:
+    //   1. the two heading lines, the title's divider cell marked where it
+    //      drags (markDivider: a pane-only mark, kept out of table-view.ts,
+    //      which /xray-mod-attribution shares)
+    //   2. the rows (tableItem); the sum line closes the table
+    //   3. live only: the deferred rows, on the table's grid
+    //      (table-view.ts#deferredLine); the fallback cuts them to the pane
+    //   4. the pan, clamped to how far the longest line overhangs the pane
+    const tableItems: PaneItem[] = []
+    if (view === 'window') {
+      const [title = '', badgeLine = ''] = headerLines('tokens', badges, width) //        1
+      tableItems.push({ line: { text: isTablePannable ? markDivider(title, width) : title, bold: true } })
+      tableItems.push({ line: { text: badgeLine, dim: true } })
+      tableItems.push(...rows.map(tableItem)) //                                          2
+      tableItems.push({ line: { text: sumLine(table, fmt), dim: true } })
+      for (const row of past ? [] : deferred) { //                                        3
+        tableItems.push({ line: { text: deferredLine(row.name, row.tokens, fmt, width), dim: true } })
+      }
+    }
+    const tableReach = maxColumnOf(linesOf(tableItems), columns) //                        4
+    const tableView = { column: clampColumn(await read($, tablePan), tableReach), maxColumn: tableReach, divider: width }
+
     // The Window tab: the scrub bar, the table, then the live-only rows.
     const windowView = (
       <Box flexDirection="column">
         {scrubBar}
-        {headerLines('tokens', badges, width).map((line, index) => (
-          <Text key={`head-${index}`} bold={index === 0} dimColor={index === 1}>
-            {line}
-          </Text>
-        ))}
-        {rows.map(drawRow)}
-        <Text dimColor>{sumLine(table, fmt)}</Text>
+        {drawBlocks(elements, e.surface, TABLE_PREFIX, tableItems, tableView, columns)}
         {liveOnly}
       </Box>
     )
@@ -1189,7 +1235,6 @@ export const register: Register = (on, options) => {
     const line = (spec: LineSpec) => items.push({ line: spec })
     const isTurnsView = view === 'turns'
     stepBodyTop = undefined
-    if (isTurnsView) linePresses.clear()
     if (isTurnsView && ledger.length === 0) line({ text: 'No turns yet: the ledger starts with the next turn.', dim: true })
     for (const turn of isTurnsView ? [...ledger].reverse() : []) { //               1
       const key = `turn/${turn.turnId}`
