@@ -4,7 +4,7 @@ import type { EngineInterface, Hook, Register, UiOpenResult } from 'claude-code'
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
-import { columnBadges, COUNT_MODES, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
+import { autocompactText, columnBadges, COUNT_MODES, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
 import { deferredLine, fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
@@ -1199,20 +1199,29 @@ export const register: Register = (on, options) => {
     // The pane's head: PANE_HEAD_ROWS rows (header, autocompact + count,
     // tabs, a blank), each kept to one row at any width:
     //   - the header is cut to the pane (fitLine)
-    //   - the autocompact text gives way to the count button: the engine
-    //     cuts it at the room the button leaves (truncate-end), since the
-    //     button's frame can't be measured here to fit it by hand
+    //   - the autocompact text gives way to the count button: fitted by
+    //     hand (display.ts#autocompactText) to the room the terminal's
+    //     `[ label ]` frame (label + 4 cells) and the gap leave, so it
+    //     shortens a word at a time and never cuts its number; where a
+    //     button isn't measured in cells (desktop, mobile) truncate-end and
+    //     maxLines={1} still hold it to one row (a phone wraps a cut without
+    //     maxLines)
+    const countLabel = `count: ${countMode}`
+    const autoRoom = columns > 0 ? columns - (countLabel.length + 4) - 1 : Infinity
+    const autoText = autocompactText(snap.autoCompactAt ? fmt(snap.autoCompactAt) : undefined, autoRoom)
     return (
       <Box flexDirection="column">
         <Text bold>{fitLine(`${fmt(shown.total)} / ${fmt(shown.max)} (${shown.percent}%) · ${shown.model}`, columns)}</Text>
-        <Box>
-          <Text dimColor wrap="truncate-end">
-            {snap.autoCompactAt ? `autocompact at ${fmt(snap.autoCompactAt)}` : 'autocompact off'} ·{' '}
-          </Text>
+        <Box gap={1}>
+          {autoText !== '' && (
+            <Text dimColor wrap="truncate-end" maxLines={1}>
+              {autoText}
+            </Text>
+          )}
           {/* The count toggle: flips the countMode setting (reloads the mod). */}
           <Button
             key="count-mode"
-            label={`count: ${countMode}`}
+            label={countLabel}
             onPress={() => setCountMode($, countMode === 'exact' ? 'estimate' : 'exact')}
           />
         </Box>
