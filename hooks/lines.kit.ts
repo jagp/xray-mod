@@ -7,10 +7,13 @@
 //     "window at this turn"), press the Button keyed `press` instead
 //   - linesText: every lines Client's drawing as text, one row per line,
 //     as its module drew it (panned and cut to its width)
+//   - drawnText: the whole pane as text: every Text and Button label, then
+//     linesText, so a check that something is NOT drawn can't pass just
+//     because it sits inside a Client the plain find can't see into
 
 import type { LinesProps } from './lines-model'
 
-type Found = { type: string; key: string | undefined; props: Record<string, unknown> }
+type Found = { type: string; key: string | undefined; props: Record<string, unknown>; text?: string }
 // A mounted pane, as much of it as these helpers use. `pointer` is a
 // Client act: a mobile mount has none (and no Clients to point at).
 type Mounted = {
@@ -52,6 +55,12 @@ export const linesText = async (ui: Mounted): Promise<string> => {
 
   return blocks.join('\n')
 }
+
+export const drawnText = async (ui: Mounted): Promise<string> =>
+  [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))]
+    .map(one => one.text ?? '')
+    .concat(await linesText(ui))
+    .join('\n')
 
 // The lines Clients' keys, for a test that drives one (keys, a drag).
 export const linesKeys = async (ui: Mounted): Promise<string[]> => (await linesClients(ui)).map(client => client.key)

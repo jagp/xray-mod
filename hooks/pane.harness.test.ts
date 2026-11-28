@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { columnBadges } from './display'
+import { drawnText, pressRow } from './lines.kit'
 import { PANE } from './register'
 import { headerLines } from './table-view'
 
@@ -43,14 +44,6 @@ const PANE_PROPS = {
   view: {},
 } as const
 
-// Every Text and Button label drawn in the pane, one string.
-const drawnText = async (ui: { findAll: (query: { type: string }) => Promise<{ text?: string }[]> }) => {
-  const texts = await ui.findAll({ type: 'Text' })
-  const buttons = await ui.findAll({ type: 'Button' })
-
-  return [...texts, ...buttons].map(one => one.text ?? '').join('\n')
-}
-
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`T5 table on ${surface}: groups closed, a press opens one, the sum checks`, async ($, on) => {
     // Each hook stands for the engine beneath the plugin.
@@ -89,20 +82,20 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(before).toContain(headerLines('tokens', columnBadges('exact'))[1])
 
     // A press on the group row opens it: items appear, largest first.
-    await ui.press({ key: 'skill' })
+    await pressRow(ui, 'skill')
     const after = await drawnText(ui)
     expect(after).toContain('▾ Skills')
     expect(after.indexOf('namesmith')).toBeLessThan(after.indexOf('plugin-authoring'))
 
     // A second press closes it again.
-    await ui.press({ key: 'skill' })
+    await pressRow(ui, 'skill')
     expect(await drawnText(ui)).not.toContain('namesmith')
 
     // A memory file's name is a link that opens the file (the default
     // jumpTarget, claudectl: Explorer with the file selected, the owner's
     // Checkpoint B call), on the terminal only: remote surfaces open
     // https: links alone.
-    await ui.press({ key: 'memory' })
+    await pressRow(ui, 'memory')
     const links = await ui.findAll({ type: 'Link' })
     if (surface === 'terminal') {
       expect(links.map(link => link.props.href)).toEqual(['claudectl://open/C:/Users/me/My%20Rules/CLAUDE.md'])
@@ -113,9 +106,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     }
 
     // A long list (10 agents) ends with a closing row; pressing it closes the group.
-    await ui.press({ key: 'agent' })
+    await pressRow(ui, 'agent')
     expect(await drawnText(ui)).toContain('agent-9')
-    await ui.press({ key: 'agent#close' })
+    await pressRow(ui, 'agent#close')
     expect(await drawnText(ui)).not.toContain('agent-9')
 
     // The count button: measures in the other mode first, then writes the
@@ -147,7 +140,7 @@ test('the jumpTarget setting decides where a memory link goes (os here)', { opti
   await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
   for (let turn = 0; turn < 50; turn += 1) await Promise.resolve()
   const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: PANE, props: PANE_PROPS })
-  await ui.press({ key: 'memory' })
+  await pressRow(ui, 'memory')
   expect((await ui.findAll({ type: 'Link' })).map(link => link.props.href)).toEqual(['file:///C:/Users/me/My%20Rules/CLAUDE.md'])
   await ui.unmount()
 })

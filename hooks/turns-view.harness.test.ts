@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { linesKeys, linesText, pressRow } from './lines.kit'
+import { drawnText, linesKeys, linesText, pressRow } from './lines.kit'
 import { PANE } from './register'
 import { PAN_STEP } from './viewport-model'
 
@@ -31,14 +31,6 @@ const PANE_PROPS = {
   scroll: { offset: 0, bodyRows: 40 },
   view: {},
 } as const
-
-// Every Text and Button label drawn in the pane, then what each lines
-// Client drew (the Turns tab's titles and step lines), one string.
-const drawnText = async (ui: Parameters<typeof linesText>[0]) =>
-  [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))]
-    .map(one => (one as { text?: string }).text ?? '')
-    .concat(await linesText(ui))
-    .join('\n')
 
 // The engine beneath and one finished turn, then /xrm (every test here):
 // a ticking clock, a measured window, a one-step model.

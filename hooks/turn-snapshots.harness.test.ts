@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { pressRow } from './lines.kit'
+import { drawnText, pressRow } from './lines.kit'
 import { PANE } from './register'
 
 // T5c check, end to end through the engine's test kit: each turn's window is
@@ -32,12 +32,6 @@ const breakdown = (messages: number) => ({
 
 const props = (bodyColumns: number) =>
   ({ title: 'Context', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} }) as const
-
-// Every Text and Button label drawn in the pane, one string.
-const drawnText = async (ui: { findAll: (query: { type: string }) => Promise<{ text?: string }[]> }) =>
-  [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))]
-    .map(one => one.text ?? '')
-    .join('\n')
 
 // Let the plugin's measurement queue run (pane.harness.test.ts explains the
 // microtask turns). A count that also files a window does more reads and
