@@ -178,9 +178,15 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   pan `PAN_STEP` (8) once a click focuses the viewport, and a drag on
   its body pans with the pointer. Wrapped text and the title row never
   pan. Owner live-checked 2026-11-28 in the viewport demo: "both work"
-  (keys and drag). Still open: the Turns tab's turn titles and step lines, which are
-  pane Buttons; a `Client` can't hold the step viewport's `Client`, so
-  they'd become `Client` segments above and below it.
+  (keys and drag). Turns tab, owner's call 2026-11-28 ("Pan them too"):
+  turn titles, step lines, the step head, note and total now draw in
+  `lines.tsx` Clients, one block above the open step viewport and one
+  below (a `Client` can't hold another), sharing one pan column (the
+  `linesPan` atom) clamped to the whole table's reach. A click on a line
+  runs its press (`linePresses`), a drag pans, ←/→ pan once a click
+  focuses a block. Mobile, vscode and a faulted Client keep the cut
+  Buttons. "window at this turn" stays a Button. Not live-checked yet.
+  Still open from the owner's list: the viewport's own title row is cut.
 - Row 3 (ledger vs per-step usage), 2026-11-28: passes. The header
   (196.2k) equals /context's total; in a 6-step turn each step's cache
   read equals the step before's whole input (uncached + write + read),
