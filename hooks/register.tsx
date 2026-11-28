@@ -7,7 +7,7 @@ import { buildTable } from './contributions'
 import { columnBadges, COUNT_MODES, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
-import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
+import { deferredLine, fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
@@ -1080,9 +1080,10 @@ export const register: Register = (on, options) => {
       <Text dimColor>{fitLine('Deferred rows and shifts show in the live window.', columns)}</Text>
     ) : (
       <Box flexDirection="column">
+        {/* On the table's grid (table-view.ts#deferredLine), cut to the pane. */}
         {deferred.map(row => (
           <Text key={row.name} dimColor>
-            □ {row.name.padEnd(22)} {fmt(row.tokens).padStart(7)} (outside window)
+            {fitLine(deferredLine(row.name, row.tokens, fmt, width), columns)}
           </Text>
         ))}
 

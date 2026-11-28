@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Node, Table } from './contributions'
 import { columnBadges } from './display'
-import { CLOSE_ROW_AFTER, fitLabelWidth, formatRow, headerLines, sumLine, visibleRows } from './table-view'
+import { CLOSE_ROW_AFTER, deferredLine, fitLabelWidth, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 
 // A hand-built table: Skills with two items, Memory with one long path, and
 // a System row that has no items (so it can never open).
@@ -108,4 +108,14 @@ test('every real badge keeps a space before it in its column', () => {
     const [, badgeLine] = headerLines('tokens', badges)
     expect(badgeLine).toBe(`${''.padEnd(30)} ${badges.static.padStart(8)} ${badges.active.padStart(8)}`)
   }
+})
+
+// A deferred row sits on the table's grid: its tokens under the static
+// column, wherever a group row's static number would be.
+test('a deferred row lines its tokens up with the static column', () => {
+  const groupRow = formatRow(visibleRows(TABLE, () => false)[0]!, fmt)
+  const line = deferredLine('Deferred MCP tools', 9800, fmt)
+  expect(line).toBe(`□ ${'Deferred MCP tools'.padEnd(28)}${'9800'.padStart(9)} (outside window)`)
+  expect(line.indexOf('9800') + 4).toBe(groupRow.indexOf('5000') + 4) // both end where the static column ends
+  expect(deferredLine('x'.repeat(40), 1, fmt, 20).indexOf(' (outside')).toBe(20 + 9) // a long name is cut to the column
 })

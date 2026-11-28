@@ -91,6 +91,11 @@ const toRow = (node: Node, kind: ViewRow['kind'], groupKey: string, label: strin
 // A token cell: the count right-aligned, or a dash for none.
 const cell = (tokens: number, fmt: (n: number) => string) => (tokens ? fmt(tokens) : '—').padStart(CELL_WIDTH)
 
+// A name cut or padded to what the name column leaves after its marker, so
+// the numbers after it line up whatever the name's length.
+const nameCell = (name: string, marker: string, labelWidth: number) =>
+  name.slice(0, labelWidth - marker.length).padEnd(labelWidth - marker.length)
+
 // One row in three parts, so the pane can make the label alone a link:
 //   - marker: ▸ closed / ▾ open group; two spaces for a group with no items;
 //     "  · " for an item, so it doesn't read as something that opens;
@@ -108,7 +113,7 @@ export const formatParts = (
     : row.kind === 'close' ? '▴ '
     : row.hasChildren ? (row.isOpen ? '▾ ' : '▸ ')
     : '  '
-  const label = row.label.slice(0, labelWidth - marker.length).padEnd(labelWidth - marker.length)
+  const label = nameCell(row.label, marker, labelWidth)
   const numbers =
     row.kind === 'close' ? ''
     : `${cell(row.static, fmt)}${cell(row.active, fmt)}` +
@@ -123,6 +128,13 @@ export const formatRow = (row: ViewRow, fmt: (n: number) => string, labelWidth =
 
   return `${marker}${label}${numbers}`.trimEnd()
 }
+
+// A deferred row (counted, but outside the window: a deferred tool's schema)
+// on the table's own grid: "□ " and its name in the name column, its tokens
+// in the static column, then "(outside window)" where the active column and
+// calls tail would be. The pane cuts it to its width (ledger.ts#fitLine).
+export const deferredLine = (name: string, tokens: number, fmt: (n: number) => string, labelWidth = LABEL_WIDTH): string =>
+  `□ ${nameCell(name, '□ ', labelWidth)}${cell(tokens, fmt)} (outside window)`
 
 // The two heading lines: column names, then each column's badge
 // (display.ts#columnBadges) so an estimate is never read as a count.
