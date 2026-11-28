@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Node, Table } from './contributions'
+import { columnBadges } from './display'
 import { CLOSE_ROW_AFTER, fitLabelWidth, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 
 // A hand-built table: Skills with two items, Memory with one long path, and
@@ -97,4 +98,14 @@ test('the header carries each column badge and the sum line checks the total', (
   ])
   expect(sumLine(TABLE, fmt)).toBe('sum 8300 of 10000 used')
   expect(sumLine({ ...TABLE, scale: 0.8 }, fmt)).toContain('active scaled ×0.80')
+})
+
+// The real badges, not a stand-in: each column's badge keeps a space before
+// it, so two never run together ("≈ est.≈ chars÷4" at Checkpoint B).
+test('every real badge keeps a space before it in its column', () => {
+  for (const mode of ['exact', 'estimate'] as const) {
+    const badges = columnBadges(mode)
+    const [, badgeLine] = headerLines('tokens', badges)
+    expect(badgeLine).toBe(`${''.padEnd(30)} ${badges.static.padStart(8)} ${badges.active.padStart(8)}`)
+  }
 })

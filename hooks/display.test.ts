@@ -3,8 +3,8 @@ import { expect, test } from 'claude-code/testing'
 import { clockTime, columnBadges, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 
 test('the active column is never labelled exact', () => {
-  expect(columnBadges('exact')).toEqual({ static: 'exact', active: '≈ chars÷4' })
-  expect(columnBadges('estimate')).toEqual({ static: '≈ est.', active: '≈ chars÷4' })
+  expect(columnBadges('exact')).toEqual({ static: 'exact', active: '≈ char÷4' })
+  expect(columnBadges('estimate')).toEqual({ static: '≈ est.', active: '≈ char÷4' })
 })
 
 test('an unexpected setting falls back to the free mode', () => {

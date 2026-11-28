@@ -38,9 +38,11 @@ export const toCountMode = (value: unknown): CountMode => (value === 'exact' ? '
 //   - static: exact only when the engine counted it (full breakdown)
 //   - active: always an estimate; no per-item count exists for a tool's
 //     output or a skill's body, so it is never labelled exact
+// Each badge is at most 8 wide: a column is 9 (table-view.ts#CELL_WIDTH),
+// and a 9-wide badge would touch the one before it ("≈ est.≈ chars÷4").
 export const columnBadges = (mode: CountMode): { static: string; active: string } => ({
   static: mode === 'exact' ? 'exact' : '≈ est.',
-  active: '≈ chars÷4',
+  active: '≈ char÷4',
 })
 
 // Long paths share their beginnings (every rules file starts

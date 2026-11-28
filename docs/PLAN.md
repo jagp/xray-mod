@@ -88,7 +88,7 @@ evidence, at the owner's call to move forward:
   Done: `userConfig.countMode` (`/config` picker) + `/xray-mod-count`; the
   pane toggle moves to T5. Found: no per-block count op for plugins, but a
   full breakdown counts each tool schema and memory file exactly, so the
-  badge is per column (static `exact` | `≈ est.`, active always `≈ chars÷4`).
+  badge is per column (static `exact` | `≈ est.`, active always `≈ char÷4`, shortened from `≈ chars÷4` on feature/narrow-pane).
   Default `exact`, keeping the earlier choice of full counts after turns.
 - [x] **T5 · Expandable table UI** (M). static / active / calls columns; row
   expand state in an atom.
