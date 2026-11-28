@@ -4,7 +4,7 @@ import type { EngineInterface, Hook, Register, UiOpenResult } from 'claude-code'
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
-import { clockTime, columnBadges, COUNT_MODES, resolveHref, toCountMode, toJumpTarget } from './display'
+import { columnBadges, COUNT_MODES, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
 import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
@@ -167,6 +167,11 @@ const wheelScrollsViewport = async (
   return false
 }
 
+// Does the viewport `key` draw as its Client here (else drawViewport's
+// plain fallback): a surface with Clients, and that instance not faulted.
+const drawsClientHere = (elements: Elements, surface: Surface, key: string): elements is Extract<Elements, { Client: unknown }> =>
+  drawsClient(surface) && 'Client' in elements && !faulted.has(`${surface}/${key}`)
+
 // Laid-out rows as Text rows, each styled as its layout says (a heading
 // bold, a fence or quote dim; a style a row lacks is left out, not drawn
 // false, which keeps a long pop-out's tree small), keyed under `key`: the fallback's body and
@@ -187,7 +192,7 @@ const rowTexts = (Text: Elements['Text'], key: string, rows: readonly LineRow[],
 // laid out yet: no cut).
 const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, key: string, props: ViewportProps, columns: number) => {
   const { Box, Text, Button } = elements
-  if (drawsClient(surface) && 'Client' in elements && !faulted.has(`${surface}/${key}`)) {
+  if (drawsClientHere(elements, surface, key)) {
     // Title row + body; a document shorter than the body takes only its rows.
     const bodyRows = Math.min(props.height, props.total)
     return <elements.Client key={key} module="./viewport.tsx" props={props} height={props.collapsed ? 1 : bodyRows + 1} />
@@ -265,6 +270,17 @@ export const DEMO_DOCUMENT: ViewDocument = {
 // we need it to find the row in the pane's full tree
 // (viewport-model.ts#isOverViewport, wheelScrollsViewport).
 const paneOffsets: Record<string, number> = {}
+
+// --- The Window tab's shift log viewport (T8c) ------------------------------
+// The live window's last LOG_SIZE shifts, newest first, in a viewport this
+// many rows high, so the log scrolls in place instead of with the pane.
+const SHIFT_KEY = 'shifts'
+const SHIFT_HEIGHT = 6
+// The pane tree rows under the log viewport's body as last drawn: 0 for the
+// Client, 1 for the fallback's button row; undefined while it isn't drawn
+// (Turns tab, a past window, an empty log). The log is the pane's last
+// thing, so the wheel finds its body from the tree's bottom.
+let shiftRowsBelow: number | undefined
 
 // --- The Turns tab's step viewport (T6) ------------------------------------
 // One viewport, under the step line it opens from, over that step's rows.
@@ -863,10 +879,17 @@ export const register: Register = (on, options) => {
     return done
   }).catch(($, e, next) => next(e))
 
-  // The main pane's wheel: the open step viewport, on the Turns tab only.
-  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) =>
-    (await wheelScrollsViewport($, e, STEP_KEY, async () => ((await read($, tab)) === 'turns' ? stepBodyTop : undefined))) ? {} : next(e),
-  )
+  // The main pane's wheel: on the Turns tab the open step viewport (its body
+  // top as drawn), on the Window tab the shift log (its body the tree's last
+  // rows, above any fallback buttons: ui.scroll's contentRows).
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    const isTurns = (await read($, tab)) === 'turns'
+    const key = isTurns ? STEP_KEY : SHIFT_KEY
+    const bodyTop = async () =>
+      isTurns ? stepBodyTop : shiftRowsBelow === undefined ? undefined : e.contentRows - shiftRowsBelow - bodyRows(SHIFT_KEY)
+
+    return (await wheelScrollsViewport($, e, key, bodyTop)) ? {} : next(e)
+  })
 
   // The opener: a live percentage pill beside the footer's mode labels.
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
@@ -984,6 +1007,20 @@ export const register: Register = (on, options) => {
 
     // What only the live window shows: the deferred rows and the shift log
     // (neither is stored per turn). A past turn shows a note in their place.
+    // The shift log (T8c): a viewport of its own, last in the pane, drawn
+    // only on the live Window tab with a shift to show. Its document is
+    // laid out again when a shift arrives: the newest shift's time and the
+    // count name it, since a full log keeps its length.
+    shiftRowsBelow = undefined
+    const isShiftLogShown = view === 'window' && !past && shifts.length > 0
+    let shiftLog: JSX.Element = <Text dimColor>None yet.</Text>
+    if (isShiftLogShown) {
+      const newest = shifts[shifts.length - 1]!
+      const entry = await laidOut(SHIFT_KEY, `${newest.at}/${shifts.length}`, columns, SHIFT_HEIGHT, () => shiftDocument(shifts))
+      const state = (await read($, viewports))[SHIFT_KEY] ?? INITIAL
+      shiftLog = drawViewport($, elements, e.surface, SHIFT_KEY, sliceProps(entry, state), columns)
+      shiftRowsBelow = drawsClientHere(elements, e.surface, SHIFT_KEY) ? 0 : 1 // the fallback's buttons
+    }
     const liveOnly = past ? (
       <Text dimColor>{fitLine('Deferred rows and shifts show in the live window.', columns)}</Text>
     ) : (
@@ -995,12 +1032,7 @@ export const register: Register = (on, options) => {
         ))}
 
         <Text bold>{'\n'}Shifts</Text>
-        {shifts.length === 0 && <Text dimColor>None yet.</Text>}
-        {[...shifts].reverse().map((s, i) => (
-          <Text key={`${s.at}-${i}`} dimColor={!!s.agentId}>
-            {clockTime(s.at)} {s.cause} → {s.changes}
-          </Text>
-        ))}
+        {shiftLog}
       </Box>
     )
 
