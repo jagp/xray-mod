@@ -1032,14 +1032,18 @@ export const register: Register = (on, options) => {
   //      snapshot's breakdown slice + the live tally (no engine count here):
   //        - column badges follow the snapshot's own detail, not the setting,
   //          since mid-turn measures are always estimates
-  //        - the name column takes the width the pane has (fitLabelWidth)
+  //        - on terminal and desktop the table is lines Clients (T8b): it
+  //          pans sideways (`tablePan`), and a drag from the name|static
+  //          divider sets the name column's width (`labelWidth`; else the
+  //          pane's fit, fitLabelWidth); elsewhere it is Buttons and Text
   //        - a group with items, and the closing row at the foot of a long
-  //          open list, are Buttons; pressing either flips the group's open
-  //          state in the `expanded` atom, and that write redraws the pane
+  //          open list, are pressable (a click on the line, or the
+  //          fallback's Button); either flips the group's open state in the
+  //          `expanded` atom, and that write redraws the pane
   //        - items show under an open group; one with a source file (memory)
   //          has its name drawn as a link that opens the file
   //          (display.ts#resolveHref, per jumpTarget); the sum line closes the table
-  //   4. deferred rows: counted, but outside the window
+  //   4. deferred rows: counted, but outside the window; the table's last lines
   //   5. the shift log, newest first
   //   Turns tab:
   //   3. the ledger's turns, newest first, each title a Button that opens the
@@ -1076,7 +1080,6 @@ export const register: Register = (on, options) => {
     const badges = columnBadges(shown.detail === 'full' ? 'exact' : 'estimate')
     const scrubTo = (turnId: string | null) => update($, scrub, () => turnId)
     const toggle = (key: string) => update($, expanded, all => ({ ...all, [key]: !all[key] }))
-    linePresses.clear() // filled again below, for the tab in view (Window rows, Turns lines)
 
     // One table row as an item (drawBlocks draws it):
     //   1. a group with items, or a closing row: a line whose press flips
@@ -1160,7 +1163,11 @@ export const register: Register = (on, options) => {
     //   1. the two heading lines, the title's divider cell marked where it
     //      drags (markDivider: a pane-only mark, kept out of table-view.ts,
     //      which /xray-mod-attribution shares)
-    //   2. the rows (tableItem); the sum line closes the table
+    //   2. the rows (tableItem), their presses put in linePresses afresh
+    //      (emptied just before, so no press is left from the Turns tab);
+    //      the sum line closes the table. Where nothing pans (the fallback)
+    //      the sum stays a wrapping Text, as before T8b, so a phone keeps
+    //      its "active scaled" note rather than cut it
     //   3. live only: the deferred rows, on the table's grid
     //      (table-view.ts#deferredLine); the fallback cuts them to the pane
     //   4. the pan, clamped to how far the longest line overhangs the pane
@@ -1169,8 +1176,10 @@ export const register: Register = (on, options) => {
       const [title = '', badgeLine = ''] = headerLines('tokens', badges, width) //        1
       tableItems.push({ line: { text: isTablePannable ? markDivider(title, width) : title, bold: true } })
       tableItems.push({ line: { text: badgeLine, dim: true } })
-      tableItems.push(...rows.map(tableItem)) //                                          2
-      tableItems.push({ line: { text: sumLine(table, fmt), dim: true } })
+      linePresses.clear() //                                                              2
+      tableItems.push(...rows.map(tableItem))
+      const sum = sumLine(table, fmt)
+      tableItems.push(isTablePannable ? { line: { text: sum, dim: true } } : { element: <Text key="sum" dimColor>{sum}</Text> })
       for (const row of past ? [] : deferred) { //                                        3
         tableItems.push({ line: { text: deferredLine(row.name, row.tokens, fmt, width), dim: true } })
       }
@@ -1189,7 +1198,7 @@ export const register: Register = (on, options) => {
 
     // The Turns tab: newest turn first; an open turn shows its step table.
     // Lines are never wrapped: on terminal and desktop they pan sideways in
-    // lines Clients (drawLines); elsewhere they are cut to the pane (fitLine).
+    // lines Clients (drawBlocks); elsewhere they are cut to the pane (fitLine).
     // A turn with a stored window ends with a button that shows it (T5c).
     const hasWindow = (turnId: string) => history.some(one => one.turnId === turnId)
     const showWindow = async (turnId: string) => {
@@ -1228,13 +1237,15 @@ export const register: Register = (on, options) => {
     //      cut: it pans), or an element (the step viewport, a window button).
     //      A pressable line's action goes into linePresses under its id. The
     //      open step viewport's place in the pane is its index here plus the
-    //      PANE_HEAD_ROWS above the tab: the wheel needs it (stepBodyTop)
-    //   2. runs of lines become blocks (drawLines), all drawn from one
+    //      PANE_HEAD_ROWS above the tab: the wheel needs it (stepBodyTop).
+    //      linePresses is emptied first, so no table press is left in it
+    //   2. runs of lines become blocks (drawBlocks), all drawn from one
     //      column, clamped to how far the longest line overhangs the pane
     const items: PaneItem[] = []
     const line = (spec: LineSpec) => items.push({ line: spec })
     const isTurnsView = view === 'turns'
     stepBodyTop = undefined
+    if (isTurnsView) linePresses.clear()
     if (isTurnsView && ledger.length === 0) line({ text: 'No turns yet: the ledger starts with the next turn.', dim: true })
     for (const turn of isTurnsView ? [...ledger].reverse() : []) { //               1
       const key = `turn/${turn.turnId}`

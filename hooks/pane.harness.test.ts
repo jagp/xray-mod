@@ -190,6 +190,8 @@ const clickAt = async (ui: Mounted, key: string, x: number) => {
 
 test('T8b: a drag from the divider resizes the name column, clamped; a click on it goes back to auto', async ($, on) => {
   const ui = await openTerminal($, on, 50)
+  await pressRow(ui, 'memory') // its file row (a pane row, with its Link) splits the table in two blocks
+  expect(await tableBlocks(ui)).toHaveLength(2)
   const auto = fitLabelWidth(50) // 24
   const badges = columnBadges('exact')
   const [head] = await tableBlocks(ui)
@@ -216,6 +218,8 @@ test('T8b: a drag from the divider resizes the name column, clamped; a click on 
 test('T8b: off the divider a click still opens a group and a drag pans the whole table', async ($, on) => {
   const ui = await openTerminal($, on, 35)
   await pressRow(ui, 'skill') // a click at x 0: the group opens
+  await pressRow(ui, 'memory') // and a second block, under the memory file's row
+  expect(await tableBlocks(ui)).toHaveLength(2)
   expect(await drawnText(ui)).toContain('namesmith')
   for (const block of await linesKeys(ui)) await ui.resize({ columns: 35, rows: 40, in: block })
 
@@ -273,5 +277,10 @@ for (const surface of ['mobile', 'vscode'] as const) {
     await ui.press({ key: 'agent#close' })
     expect(await drawnText(ui)).not.toContain('agent-9')
     await ui.unmount()
+
+    // Narrower than the sum line: it still wraps whole, as before T8b, not cut to the pane.
+    const narrow = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: { ...PANE_PROPS, bodyColumns: 20 } })
+    expect((await narrow.findAll({ type: 'Text' })).map(one => one.text)).toContain('sum 53.0k of 53.0k used')
+    await narrow.unmount()
   })
 }
