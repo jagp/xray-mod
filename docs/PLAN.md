@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b next, then T9–T13.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b not yet live-checked; T9–T13 next.
 
 ## Overview
 
@@ -330,7 +330,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   link moves to T10 (owner, 2026-11-28: "move it"): no viewport document has a source file yet
   (the demo, a step, a note), and a link would widen the title row's
   21-column floor and draw plain on desktop (non-`https:`).
-- [ ] **T8b · Resizable columns** (M). Drag a column divider, as the pane's
+- [x] **T8b · Resizable columns** (M). Drag a column divider, as the pane's
   own left wall drags. Pane rows only take presses; a drag (pointer down,
   move, up) reaches a `Client` region alone, so the table moves into a
   `Client` like the viewport. Do after T6. Held for Checkpoint B
@@ -369,6 +369,38 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     today's pane rows (the name a Link, terminal only) between two blocks.
     They don't pan until T9 re-homes the link; T10's title-bar link has the
     same open question (LIVE-ONLY).
+  Done (feature/resizable-columns): built as designed. `register.tsx`
+  draws the Window table as items through `drawBlocks` (the Turns tab's
+  block splitting, lifted out so both tabs share it) under the Client key
+  prefix `lines/table/`; `ui.message` sends those blocks' pans to
+  `tablePan` and their `width` posts to `labelWidth`
+  (`table-view.ts#labelWidthFor`: null is auto, else held to 8..60,
+  `clampLabelWidth`). `lines-model.ts#pointerStep` takes the `divider`
+  and the new `width` intent. `linePresses` is now emptied on every
+  main-pane draw and filled for the tab in view (it was emptied on Turns
+  draws only). Tests read the table through `lines.kit.ts`
+  (`drawnText` now joins what the lines Clients drew, so a "not drawn"
+  check can't pass by looking past a Client; `pressRow` for the table's
+  presses); `shift-log.harness.test.ts` counts viewports only.
+  Calls made for the owner:
+  - Only the name|static divider resizes: both number cells stay 9 wide.
+  - The divider cell is the static column's first (at the name width),
+    on every table line, and the title line marks it with `│` (a mark
+    drawn in the pane only, where the table is a Client). A click there
+    returns the width to auto instead of pressing the row.
+  - Mobile, vscode and a faulted Client draw at the pane's fit
+    (`fitLabelWidth`), ignoring a stored width, since nothing there can
+    drag or reset it. Their rows are today's Buttons and keys, labels cut
+    to the pane (`fitLine`) as the Turns fallback cuts, which changes
+    nothing at 46 columns and up (the fitted rows fit).
+  Deviation from the acceptance: at 35 columns a memory-file row's
+  number tail (past its name) is cut on the terminal, since that row
+  stays a pane row and doesn't pan (above); its name and link show.
+  Every other table line and both heading lines pan into view (tested).
+  Not live-checked: the drag on the divider and the `│` glyph on a real
+  terminal and desktop; whether a resize drag feels right at one cell's
+  target; the memory rows' misalignment with a panned table (they draw
+  unpanned); the deferred rows inside the Client on a real surface.
 - [x] **T8c · Scrollable shift log** (S). The log holds its last 12 entries
   in a viewport of its own instead of scrolling with the whole pane. After T6.
   Done: on the live Window tab the log is a 6-row viewport (key `shifts`,
