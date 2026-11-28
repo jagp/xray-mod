@@ -242,8 +242,11 @@ with per-step usage; human review.
   copy and pop-out; a past window and an empty log draw none. The main
   pane's one wheel hook picks the viewport by tab; the log is the pane's
   last thing, so its body is found from the tree's bottom (`contentRows`)
-  rather than by counting the rows above it. A subagent's shift reads
-  `agent ·` instead of drawing dim (a section has no per-row style).
+  rather than by counting the rows above it (tests pin its exact six rows
+  on the terminal, a scrolled pane and the mobile fallback). A new shift
+  returns the log to its top; a log that fits leaves the wheel to the
+  pane (any viewport now does). A subagent's shift no longer draws dim
+  (a section has no per-row style); its cause names it.
   Not live-checked: the wheel's bottom anchor on real surfaces.
 
 ### Phase 4: Drill-down leaves
