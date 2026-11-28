@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8c done; Checkpoint B (human review) pending; T8b held for it; T9 next.
+Status: T0–T8, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b next, then T9–T13.
 
 ## Overview
 
@@ -193,13 +193,25 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   owner's call (queued in Todoist 2026-11-28); any second row changes
   the Client's height, its `y === 0` hit test and `stepBodyTop`.
 - Narrow-pane layout fixes (feature/narrow-pane, 2026-11-28, not yet
-  live-checked): the autocompact text is cut by the engine
-  (`truncate-end`) where the count button begins, so the row stays one
-  row; the tabs, the scrub buttons and the pop-out's close/copy are a
+  live-checked): the autocompact text is fitted by hand
+  (`display.ts#autocompactText`) to the room the count button's
+  `[ label ]` frame and a one-cell gap leave: `autocompact at 967.0k`,
+  else `auto 967.0k`, else nothing (never cut inside the number; at ~35
+  columns it reads `auto 967.0k`); `truncate-end` + `maxLines={1}` stay
+  as the backstop where a button isn't measured in cells (a phone wraps a
+  cut without `maxLines`); the tabs, the scrub buttons and the pop-out's close/copy are a
   cell apart (`gap={1}`); the active badge reads `≈ char÷4` (8 wide, so
   a space stays before it in its 9-wide cell); deferred rows sit on the
   table's grid (`table-view.ts#deferredLine`), their tokens under the
   static column, cut to the pane.
+  The viewport fallback's button row (mobile, or a faulted Client on the
+  terminal) is a cell apart too; at 35 columns it still runs 48 cells
+  wide (fault path only, left as is). Evaluated (Fable, round 1
+  FIX-THEN-SHIP; fixes above). Live-only: how the terminal paints the
+  autocompact row and the gaps (desktop/vscode draw `xs` only between
+  gapless Buttons, so native spacing may look different), the glyph
+  widths of `≈ ÷ □ ◂ ▸`, a phone at accessibility text sizes (lifts
+  `maxLines`).
 - Row 3 (ledger vs per-step usage), 2026-11-28: passes. The header
   (196.2k) equals /context's total; in a 6-step turn each step's cache
   read equals the step before's whole input (uncached + write + read),
@@ -317,6 +329,11 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   move, up) reaches a `Client` region alone, so the table moves into a
   `Client` like the viewport. Do after T6. Held for Checkpoint B
   (2026-11-27): it rewrites the table that review looks at.
+  Acceptance (from the narrow-pane review): every table row and both
+  heading lines are reachable or fitted at 35 columns
+  (`fitLabelWidth`'s 20 floor makes them 38 wide today), and the
+  narrow-pane fixes (deferred grid, badge width, gaps) and memory-file
+  links survive the move.
 - [x] **T8c · Scrollable shift log** (S). The log holds its last 12 entries
   in a viewport of its own instead of scrolling with the whole pane. After T6.
   Done: on the live Window tab the log is a 6-row viewport (key `shifts`,
