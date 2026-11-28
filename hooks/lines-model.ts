@@ -21,7 +21,9 @@ import type { DragStart } from './viewport-model'
 // id the hooks act on (the same id its fallback Button has as its key).
 export type LineSpec = { text: string; press?: string; bold?: true; dim?: true }
 
-export type LinesProps = { rows: LineSpec[]; column: number }
+// column: the pan, shared by every block; maxColumn: how far the whole
+// table pans (its longest line's overhang), which a block's own rows can't tell.
+export type LinesProps = { rows: LineSpec[]; column: number; maxColumn: number }
 
 export type LinesIntent = { type: 'pan'; to: number } | { type: 'press'; press: string }
 
@@ -38,8 +40,8 @@ export const shownText = (row: LineSpec, column: number, columns: number): strin
 // One pointer event against the block, as a small state machine:
 //   1. down: a gesture starts here (nothing posted yet: it may be a click)
 //   2. move with a button held: pan to where the drag has got to, clamped
-//      to [0, maxColumn]; post only a column that differs from the one
-//      drawn, and mark the gesture moved
+//      to [0, props.maxColumn], the whole table's reach; post only a
+//      column that differs from the one drawn, and mark the gesture moved
 //   3. up: a gesture that never moved is a click on the line under it,
 //      which posts that line's press (a line without one does nothing);
 //      the gesture ends either way
@@ -48,12 +50,11 @@ export const pointerStep = (
   gesture: Gesture | null | undefined,
   event: { type: string; x: number; y: number; button?: string },
   props: LinesProps,
-  columns: number,
 ): { gesture?: Gesture | null; post?: LinesIntent } => {
   if (event.type === 'down') return { gesture: { x: event.x, column: props.column, moved: false } } //  1
   if (!gesture) return {}
   if (event.type === 'move' && event.button !== undefined) { //                                        2
-    const to = clampColumn(dragTarget(gesture, event.x), maxColumnOf(props.rows, columns))
+    const to = clampColumn(dragTarget(gesture, event.x), props.maxColumn)
     if (to === props.column) return {}
 
     return { gesture: gesture.moved ? undefined : { ...gesture, moved: true }, post: { type: 'pan', to } }

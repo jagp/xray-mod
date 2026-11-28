@@ -22,7 +22,7 @@ const Lines: ClientModule<LinesProps, Gesture | null> = (props, surface) => {
   })
 
   surface.onPointer(event => { //                                            2
-    const step = pointerStep(surface.state, event, props, width)
+    const step = pointerStep(surface.state, event, props)
     if (step.gesture !== undefined) surface.setState(step.gesture)
     if (step.post) surface.post(step.post)
   })

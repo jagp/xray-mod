@@ -190,14 +190,15 @@ const LINES_PREFIX = 'lines/'
 
 // A block of lines (lines-model.ts#LineSpec) under the Client key `key`:
 //   - terminal / desktop: one lines.tsx Client, a row per line, drawn from
-//     `column` (it pans: a drag, or ←/→ once a click focuses it)
+//     `pan.column` (it pans: a drag, or ←/→ once a click focuses it, as
+//     far as `pan.maxColumn`, the whole table's reach)
 //   - anywhere else, or after that Client failed there: each line cut to
 //     the pane (fitLine), a pressable one as a plain Button keyed by its
 //     press id, the rest as Text
-const drawLines = (elements: Elements, surface: Surface, key: string, lines: LineSpec[], column: number, columns: number): JSX.Element[] => {
+const drawLines = (elements: Elements, surface: Surface, key: string, lines: LineSpec[], pan: { column: number; maxColumn: number }, columns: number): JSX.Element[] => {
   const { Text, Button } = elements
   if (drawsClientHere(elements, surface, key)) {
-    return [<elements.Client key={key} module="./lines.tsx" props={{ rows: lines, column }} height={lines.length} />]
+    return [<elements.Client key={key} module="./lines.tsx" props={{ rows: lines, ...pan }} height={lines.length} />]
   }
 
   return lines.map((line, index) => {
@@ -1179,11 +1180,12 @@ export const register: Register = (on, options) => {
       }
     }
     const allLines = items.flatMap(item => ('line' in item ? [item.line] : [])) //  2
-    const column = clampColumn(await read($, linesPan), maxColumnOf(allLines, columns))
+    const maxColumn = maxColumnOf(allLines, columns)
+    const pan = { column: clampColumn(await read($, linesPan), maxColumn), maxColumn }
     const turnRows: JSX.Element[] = []
     let block: LineSpec[] = []
     const closeBlock = () => {
-      if (block.length > 0) turnRows.push(...drawLines(elements, e.surface, `${LINES_PREFIX}${turnRows.length}`, block, column, columns))
+      if (block.length > 0) turnRows.push(...drawLines(elements, e.surface, `${LINES_PREFIX}${turnRows.length}`, block, pan, columns))
       block = []
     }
     for (const item of items) {
