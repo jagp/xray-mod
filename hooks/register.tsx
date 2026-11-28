@@ -725,7 +725,7 @@ export const register: Register = (on, options) => {
 
     return (
       <Box flexDirection="column">
-        <Box>
+        <Box gap={1}>{/* a cell apart: the terminal draws Buttons touching */}
           <Button key="pop/close" label="close" onPress={closePopout} />
           <Button key="pop/copy" label="copy" onPress={copyAll} />
         </Box>
@@ -1048,13 +1048,13 @@ export const register: Register = (on, options) => {
     const pastIndex = past ? history.indexOf(past) : -1
     const scrubBar = history.length === 0 ? null : (
       <Box flexDirection="column">
-        <Box>
+        <Box gap={1}>{/* a cell apart: the terminal draws Buttons touching */}
           {(past ? pastIndex > 0 : true) && (
             <Button key="scrub-older" label="◂ older" onPress={() => scrubTo(stepScrub(history, past?.turnId ?? null, 'older'))} />
           )}
           {past && <Button key="scrub-newer" label="newer ▸" onPress={() => scrubTo(stepScrub(history, past.turnId, 'newer'))} />}
           {past && <Button key="scrub-live" label="live" onPress={() => scrubTo(null)} />}
-          {!past && <Text dimColor> live window</Text>}
+          {!past && <Text dimColor>live window</Text>}
         </Box>
         {past && <Text bold>{scrubLabel(history, ledger, past, fmt, columns)}</Text>}
       </Box>
@@ -1216,8 +1216,9 @@ export const register: Register = (on, options) => {
           />
         </Box>
 
-        {/* The tabs: the one in view is the primary button. */}
-        <Box>
+        {/* The tabs: the one in view is the primary button; a cell apart, as
+            the terminal draws Buttons touching. */}
+        <Box gap={1}>
           <Button
             key="tab-window"
             label="Window"
