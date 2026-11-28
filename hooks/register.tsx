@@ -248,7 +248,8 @@ const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, 
     <Box key={key} flexDirection="column">
       <Text bold>{title}</Text>
       {!props.collapsed && rowTexts(Text, key, props.rows, props.gutterWidth)}
-      <Box>
+      {/* A cell apart: the terminal draws Buttons touching (a faulted Client lands here). */}
+      <Box gap={1}>
         {canPage && <Button key={`${key}/up`} label="▲ page" onPress={() => scroll(-props.height)} />}
         {canPage && <Button key={`${key}/down`} label="▼ page" onPress={() => scroll(props.height)} />}
         <Button key={`${key}/toggle`} label={props.collapsed ? 'expand' : 'collapse'} onPress={() => applyToViewport($, key, { type: 'toggle' })} />
