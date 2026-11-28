@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8 done; Checkpoint B (human review) pending; T8b next.
+Status: T0–T8 done; Checkpoint B (human review) pending; T8b held for it; T8c next.
 
 ## Overview
 
@@ -233,7 +233,8 @@ with per-step usage; human review.
 - [ ] **T8b · Resizable columns** (M). Drag a column divider, as the pane's
   own left wall drags. Pane rows only take presses; a drag (pointer down,
   move, up) reaches a `Client` region alone, so the table moves into a
-  `Client` like the viewport. Do after T6.
+  `Client` like the viewport. Do after T6. Held for Checkpoint B
+  (2026-11-27): it rewrites the table that review looks at.
 - [ ] **T8c · Scrollable shift log** (S). The log holds its last 12 entries
   in a viewport of its own instead of scrolling with the whole pane. After T6.
 
