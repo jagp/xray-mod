@@ -249,9 +249,10 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   engine clamp); reopening a step reads it again, so a momentary deny
   shows "gone" only until then; the fallback title fits the whole row.
   Known gaps: engine anchoring ("listed or not") is stubbed in the test
-  kit, so the step cut needs a live check; the autocompact/count row is
+  kit, so the step cut needs a live check; the autocompact/count row was
   not width-fitted (its Button's frame can't be measured), so at very
-  narrow widths the wheel's row count can be off by one; the `ui.fault`
+  narrow widths the wheel's row count could be off by one (fixed on
+  feature/narrow-pane: the engine cuts the text, `truncate-end`); the `ui.fault`
   path is untested (the test kit can't raise one). Not live-checked.
 - [x] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
   Escape closes.

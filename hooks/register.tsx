@@ -1196,12 +1196,16 @@ export const register: Register = (on, options) => {
     const turnsView = <Box flexDirection="column">{turnRows}</Box>
 
     // The pane's head: PANE_HEAD_ROWS rows (header, autocompact + count,
-    // tabs, a blank), the header cut to width so it stays one row.
+    // tabs, a blank), each kept to one row at any width:
+    //   - the header is cut to the pane (fitLine)
+    //   - the autocompact text gives way to the count button: the engine
+    //     cuts it at the room the button leaves (truncate-end), since the
+    //     button's frame can't be measured here to fit it by hand
     return (
       <Box flexDirection="column">
         <Text bold>{fitLine(`${fmt(shown.total)} / ${fmt(shown.max)} (${shown.percent}%) · ${shown.model}`, columns)}</Text>
         <Box>
-          <Text dimColor>
+          <Text dimColor wrap="truncate-end">
             {snap.autoCompactAt ? `autocompact at ${fmt(snap.autoCompactAt)}` : 'autocompact off'} ·{' '}
           </Text>
           {/* The count toggle: flips the countMode setting (reloads the mod). */}
