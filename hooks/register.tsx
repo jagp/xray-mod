@@ -675,7 +675,7 @@ export const register: Register = (on, options) => {
     if (e.element.startsWith(LINES_PREFIX)) {
       const posted = e.data as LinesIntent
       if (posted.type === 'pan') await update($, linesPan, () => Math.max(0, posted.to))
-      else await linePresses.get(posted.press)?.()
+      else if (posted.type === 'press') await linePresses.get(posted.press)?.()
 
       return {}
     }
