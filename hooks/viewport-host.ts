@@ -14,7 +14,7 @@
 
 import { documentText, layout } from './viewport-layout'
 import type { Layout, ViewDocument } from './viewport-layout'
-import { apply, clampOffset } from './viewport-model'
+import { apply, clampColumn, clampOffset } from './viewport-model'
 import type { Intent, ViewportProps, ViewportState } from './viewport-model'
 
 export type Laid = {
@@ -64,25 +64,47 @@ export const forgetViewport = (key: string): void => {
   laid.delete(key)
 }
 
-// The Client's props for one state: the slice of rows in view. The offset
-// is clamped here as well, since a narrower width lays the same document
-// out in more rows (and a wider one in fewer) under a stored offset.
+// The furthest a viewport pans: its widest whole line (a cut row's
+// `full`) less the columns its text gets; 0 when nothing is cut.
+const maxColumn = (entry: Laid): number => {
+  const { rows, textWidth } = entry.layout
+  const widest = rows.reduce((most, row) => Math.max(most, row.full?.length ?? 0), 0)
+
+  return Math.max(0, widest - textWidth)
+}
+
+// The Client's props for one state: the slice of rows in view.
+//   1. offset and column are clamped here as well: a narrower width lays
+//      the same document out in more rows (a wider one in fewer, and with
+//      less to pan) under the stored values
+//   2. each cut row shows its whole line from the panned column, so code
+//      lines move together and stay aligned; wrapped rows never pan
+//   3. `full` is dropped from what the Client gets: a line can be very
+//      long, and props have a cap (viewport-model.ts#ViewportProps)
 export const sliceProps = (entry: Laid, state: ViewportState): ViewportProps => {
   const total = entry.layout.rows.length
-  const offset = clampOffset(state.offset, total, entry.height)
+  const offset = clampOffset(state.offset, total, entry.height) //              1
+  const furthest = maxColumn(entry)
+  const column = clampColumn(state.column ?? 0, furthest)
+  const { textWidth } = entry.layout
+  const rows = entry.layout.rows.slice(offset, offset + entry.height).map(({ full, ...row }) =>
+    full === undefined ? row : { ...row, text: full.slice(column, column + textWidth) }, //  2, 3
+  )
 
   return {
     title: entry.title,
-    rows: entry.layout.rows.slice(offset, offset + entry.height),
+    rows,
     gutterWidth: entry.layout.gutterWidth,
     startLine: offset,
     total,
     height: entry.height,
     collapsed: state.collapsed,
+    column,
+    maxColumn: furthest,
   }
 }
 
-// Fold a scroll or toggle intent into a viewport's state against its
+// Fold a scroll, pan or toggle intent into a viewport's state against its
 // laid-out document (copy changes nothing: the caller copies `text`).
 export const nextState = (entry: Laid, state: ViewportState, intent: Intent): ViewportState =>
-  apply(state, intent, entry.layout.rows.length, entry.height)
+  apply(state, intent, entry.layout.rows.length, entry.height, maxColumn(entry))

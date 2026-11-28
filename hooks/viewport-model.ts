@@ -13,7 +13,9 @@
 import type { LineRow } from './viewport-layout'
 import { fitLine } from './ledger'
 
-export type ViewportState = { offset: number; collapsed: boolean }
+// column: how far the view is panned sideways along its cut lines (code);
+// absent in what was stored before panning, which reads as 0.
+export type ViewportState = { offset: number; collapsed: boolean; column?: number }
 
 // What the Client asks the hooks to do.
 export type Intent =
@@ -21,6 +23,8 @@ export type Intent =
   | { type: 'copy' } //               put the FULL text on the clipboard
   | { type: 'toggle' } //             collapse <-> expand in place
   | { type: 'popout' } //             open the whole document in a pane of its own (T7)
+  | { type: 'pan'; to: number } //    show the cut lines from column `to` (absolute: a drag's
+  //                                  posts replace each other within a frame, so a delta would be lost)
 
 // What the hooks hand the Client on each draw: only the visible slice,
 // which keeps props far below the 100k-character Client props cap.
@@ -32,7 +36,12 @@ export type ViewportProps = {
   total: number //     row count of the laid-out document
   height: number //    body rows the viewport shows when expanded
   collapsed: boolean
+  column: number //    how far rows' cut lines are panned (viewport-host.ts#sliceProps)
+  maxColumn: number // the furthest pan: the widest cut line less the text width; 0 for none
 }
+
+// How far one left/right press pans.
+export const PAN_STEP = 8
 
 export const INITIAL: ViewportState = { offset: 0, collapsed: false }
 
@@ -45,6 +54,8 @@ export const clampOffset = (offset: number, total: number, height: number): numb
 
 // Apply one Intent to a viewport's state, returning the new state:
 //   - scroll: shift the offset, then clamp it to the text
+//   - pan: move to the column asked for, kept within [0, maxColumn]
+//     (maxColumn 0, the default: no cut line, so nothing to pan)
 //   - toggle: flip collapsed
 //   - copy, popout: no state change (the hooks act on them directly)
 export const apply = (
@@ -52,21 +63,28 @@ export const apply = (
   intent: Intent,
   total: number,
   height: number,
+  maxColumn = 0,
 ): ViewportState => {
   if (intent.type === 'scroll') {
     return { ...state, offset: clampOffset(state.offset + intent.by, total, height) }
   }
+  if (intent.type === 'pan') return { ...state, column: clampColumn(intent.to, maxColumn) }
   if (intent.type === 'toggle') return { ...state, collapsed: !state.collapsed }
 
   return state
 }
 
-// Translate a key the focused Client received into a scroll Intent:
+export const clampColumn = (column: number, maxColumn: number): number => Math.max(0, Math.min(column, maxColumn))
+
+// Translate a key the focused Client received into an Intent:
 //   - up/down move one line, pageup/pagedown one window
 //   - home/end move by the whole length; clampOffset lands them on the edges
+//   - left/right pan PAN_STEP columns from `column`, where the view sits now
 //   - any other key is not ours (null)
 // Key names are the engine's (`up`, `pageup`, ...): ClientKeyEvent.key.
-export const keyToIntent = (key: string, height: number, total: number): Intent | null => {
+export const keyToIntent = (key: string, height: number, total: number, column = 0): Intent | null => {
+  if (key === 'left') return { type: 'pan', to: column - PAN_STEP }
+  if (key === 'right') return { type: 'pan', to: column + PAN_STEP }
   const distanceByKey: Record<string, number> = {
     up: -1,
     down: 1,
@@ -78,6 +96,13 @@ export const keyToIntent = (key: string, height: number, total: number): Intent 
 
   return key in distanceByKey ? { type: 'scroll', by: distanceByKey[key] ?? 0 } : null
 }
+
+// A drag on the body pans the cut lines with the pointer, as a page
+// dragged by hand: where it went down (`x`, with the view at `column`),
+// and the pointer's x now. Moving left reveals what lies to the right.
+export type DragStart = { x: number; column: number }
+
+export const dragTarget = (start: DragStart, x: number): number => start.column + (start.x - x)
 
 type Hit = { from: number; to: number; intent: Intent }
 

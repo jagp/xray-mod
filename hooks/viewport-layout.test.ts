@@ -78,3 +78,13 @@ test('a budget keeps the leading rows whose text, plus a cost per row, fits', ()
   expect(withinBudget(rows, 1, { chars: 1_000_000, rows: 5, rowCost: 4 })).toHaveLength(5) // the row cap
   expect(withinBudget(rows, 1, { chars: 1_000_000, rows: 100, rowCost: 4 })).toHaveLength(10) // all fit
 })
+
+test('code rows keep their whole line for panning, cut or not; wrapped text carries none', () => {
+  const body = ['short', `long ${'x'.repeat(40)}`].join('\n')
+  const { rows, textWidth } = layout({ title: 'f', sections: [{ mode: 'code', body }, { mode: 'text', body: 'a b c d e f g h i j k l m n o p' }] }, 20)
+  expect(textWidth).toBe(20 - 1 - 3) // gutter of 1 digit and " │ "
+  expect(rows[0]?.full).toBe('short')
+  expect(rows[1]?.full).toBe(`long ${'x'.repeat(40)}`)
+  expect(rows[1]?.text).toBe(`long ${'x'.repeat(40)}`.slice(0, textWidth))
+  for (const row of rows.slice(2)) expect(row.full).toBeUndefined()
+})
