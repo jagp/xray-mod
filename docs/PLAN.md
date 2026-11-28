@@ -173,6 +173,13 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   mod on this build; a `Client` gets drag and (focused) left/right keys.
   Owner chose both (2026-11-28): drag to pan and ←/→ keys, which means
   moving the cut lines into a `Client`, as T8b does for the table.
+  Viewport part done (feature/pan-client): a viewport's cut rows (code,
+  fenced lines) keep their whole line hook-side and pan together; ←/→
+  pan `PAN_STEP` (8) once a click focuses the viewport, and a drag on
+  its body pans with the pointer. Wrapped text and the title row never
+  pan. Still open: the Turns tab's turn titles and step lines, which are
+  pane Buttons; a `Client` can't hold the step viewport's `Client`, so
+  they'd become `Client` segments above and below it.
 - Row 3 (ledger vs per-step usage), 2026-11-28: passes. The header
   (196.2k) equals /context's total; in a 6-step turn each step's cache
   read equals the step before's whole input (uncached + write + read),
