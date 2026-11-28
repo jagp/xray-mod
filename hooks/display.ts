@@ -38,10 +38,26 @@ export const toCountMode = (value: unknown): CountMode => (value === 'exact' ? '
 //   - static: exact only when the engine counted it (full breakdown)
 //   - active: always an estimate; no per-item count exists for a tool's
 //     output or a skill's body, so it is never labelled exact
+// Each badge is at most 8 wide: a column is 9 (table-view.ts#CELL_WIDTH),
+// and a 9-wide badge would touch the one before it ("≈ est.≈ chars÷4").
 export const columnBadges = (mode: CountMode): { static: string; active: string } => ({
   static: mode === 'exact' ? 'exact' : '≈ est.',
-  active: '≈ chars÷4',
+  active: '≈ char÷4',
 })
+
+// The autocompact text in the pane's head, fitted to the `room` its row has
+// once the count button (and the cell between them) is drawn (register.tsx,
+// the pane head). Two tiers, never cut inside the number (a cut "967…"
+// misreads as a number):
+//   1. the long form, "autocompact at 967.0k" ("autocompact off")
+//   2. a short form, "auto 967.0k" ("auto off")
+//   3. nothing, when even that won't fit: the count button keeps the row
+// `at`: the threshold already formatted (fmt), or undefined when off.
+export const autocompactText = (at: string | undefined, room: number): string => {
+  const forms = at === undefined ? ['autocompact off', 'auto off'] : [`autocompact at ${at}`, `auto ${at}`]
+
+  return forms.find(form => form.length <= room) ?? ''
+}
 
 // Long paths share their beginnings (every rules file starts
 // C:\Users\...\.claude\rules), so cutting from the right hides the part that

@@ -153,6 +153,10 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'scrub-older' })
     expect(await drawnText(ui)).toMatch(/past · \d\d:\d\d · \+20\.0k · now fix the bug/)
     expect(await drawnText(ui)).toContain('sum 43.0k of 43.0k used')
+    // The scrub buttons sit a cell apart (the terminal draws Buttons touching).
+    const scrubRow = (await ui.findAll({ type: 'Box' })).find(box =>
+      box.children.some(child => (child as { props?: { label?: string } }).props?.label === '◂ older'))
+    expect(scrubRow?.props.gap).toBe(1)
 
     // To the oldest: no change shown, and no "older" past it.
     await ui.press({ key: 'scrub-older' })

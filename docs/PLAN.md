@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8c done; Checkpoint B (human review) pending; T8b held for it; T9 next.
+Status: T0–T8, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b next, then T9–T13.
 
 ## Overview
 
@@ -88,7 +88,7 @@ evidence, at the owner's call to move forward:
   Done: `userConfig.countMode` (`/config` picker) + `/xray-mod-count`; the
   pane toggle moves to T5. Found: no per-block count op for plugins, but a
   full breakdown counts each tool schema and memory file exactly, so the
-  badge is per column (static `exact` | `≈ est.`, active always `≈ chars÷4`).
+  badge is per column (static `exact` | `≈ est.`, active always `≈ char÷4`, shortened from `≈ chars÷4` on feature/narrow-pane).
   Default `exact`, keeping the earlier choice of full counts after turns.
 - [x] **T5 · Expandable table UI** (M). static / active / calls columns; row
   expand state in an atom.
@@ -187,7 +187,37 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   focuses a block. Mobile, vscode and a faulted Client keep the cut
   Buttons. "window at this turn" stays a Button. Owner live-checked 2026-11-28:
   "all pass" (row clicks, drag, ←/→, both blocks together).
-  Still open from the owner's list: the viewport's own title row is cut.
+  Still open from the owner's list: the viewport's own title row is cut
+  (by design, T6: the title gives way first so `[−] [open] [copy]` stay
+  on the row clicks are tested on). How it should read instead is the
+  owner's call (queued in Todoist 2026-11-28); any second row changes
+  the Client's height, its `y === 0` hit test and `stepBodyTop`.
+- Narrow-pane layout fixes (feature/narrow-pane, 2026-11-28, not yet
+  live-checked): the autocompact text is fitted by hand
+  (`display.ts#autocompactText`) to the room the count button's
+  `[ label ]` frame and a one-cell gap leave: `autocompact at 967.0k`,
+  else `auto 967.0k`, else nothing (never cut inside the number; at ~35
+  columns it reads `auto 967.0k`); `truncate-end` + `maxLines={1}` stay
+  as the backstop where a button isn't measured in cells (a phone wraps a
+  cut without `maxLines`); the tabs, the scrub buttons and the pop-out's close/copy are a
+  cell apart (`gap={1}`); the active badge reads `≈ char÷4` (8 wide, so
+  a space stays before it in its 9-wide cell); deferred rows sit on the
+  table's grid (`table-view.ts#deferredLine`), their tokens under the
+  static column, cut to the pane.
+  The viewport fallback's button row (the normal path on mobile and
+  vscode, which draw no Client; on the terminal a faulted Client) is a
+  cell apart too; with five buttons it runs 52 cells as terminal frames,
+  so a 35-column pane overflows it (no `flexWrap`; left as is). Calls made
+  for the owner: the wide row drops its old ` · ` separator (the gap
+  stands in for it), and below the short form the threshold is left out,
+  not shown bare (a lone `967.0k` beside `count: …` reads as the count).
+  Evaluated (Fable): round 1 FIX-THEN-SHIP, round 2 SHIP. Zero-slack rows
+  on the terminal: exact at 38 columns, estimate at 41 (a button painted
+  a cell wider would cut the text). Live-only: how the terminal paints the
+  autocompact row and the gaps (desktop/vscode draw `xs` only between
+  gapless Buttons, so native spacing may look different), the glyph
+  widths of `≈ ÷ □ ◂ ▸`, a phone at accessibility text sizes (lifts
+  `maxLines`).
 - Row 3 (ledger vs per-step usage), 2026-11-28: passes. The header
   (196.2k) equals /context's total; in a 6-step turn each step's cache
   read equals the step before's whole input (uncached + write + read),
@@ -249,9 +279,10 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   engine clamp); reopening a step reads it again, so a momentary deny
   shows "gone" only until then; the fallback title fits the whole row.
   Known gaps: engine anchoring ("listed or not") is stubbed in the test
-  kit, so the step cut needs a live check; the autocompact/count row is
+  kit, so the step cut needs a live check; the autocompact/count row was
   not width-fitted (its Button's frame can't be measured), so at very
-  narrow widths the wheel's row count can be off by one; the `ui.fault`
+  narrow widths the wheel's row count could be off by one (fixed on
+  feature/narrow-pane: the text is fitted by hand, display.ts#autocompactText); the `ui.fault`
   path is untested (the test kit can't raise one). Not live-checked.
 - [x] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
   Escape closes.
@@ -304,6 +335,11 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   move, up) reaches a `Client` region alone, so the table moves into a
   `Client` like the viewport. Do after T6. Held for Checkpoint B
   (2026-11-27): it rewrites the table that review looks at.
+  Acceptance (from the narrow-pane review): every table row and both
+  heading lines are reachable or fitted at 35 columns
+  (`fitLabelWidth`'s 20 floor makes them 38 wide today), and the
+  narrow-pane fixes (deferred grid, badge width, gaps) and memory-file
+  links survive the move.
 - [x] **T8c · Scrollable shift log** (S). The log holds its last 12 entries
   in a viewport of its own instead of scrolling with the whole pane. After T6.
   Done: on the live Window tab the log is a 6-row viewport (key `shifts`,

@@ -4,10 +4,10 @@ import type { EngineInterface, Hook, Register, UiOpenResult } from 'claude-code'
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
-import { columnBadges, COUNT_MODES, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
+import { autocompactText, columnBadges, COUNT_MODES, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
-import { fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
+import { deferredLine, fitLabelWidth, formatParts, formatRow, headerLines, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
@@ -248,7 +248,8 @@ const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, 
     <Box key={key} flexDirection="column">
       <Text bold>{title}</Text>
       {!props.collapsed && rowTexts(Text, key, props.rows, props.gutterWidth)}
-      <Box>
+      {/* A cell apart: the terminal draws Buttons touching (a faulted Client lands here). */}
+      <Box gap={1}>
         {canPage && <Button key={`${key}/up`} label="▲ page" onPress={() => scroll(-props.height)} />}
         {canPage && <Button key={`${key}/down`} label="▼ page" onPress={() => scroll(props.height)} />}
         <Button key={`${key}/toggle`} label={props.collapsed ? 'expand' : 'collapse'} onPress={() => applyToViewport($, key, { type: 'toggle' })} />
@@ -725,7 +726,7 @@ export const register: Register = (on, options) => {
 
     return (
       <Box flexDirection="column">
-        <Box>
+        <Box gap={1}>{/* a cell apart: the terminal draws Buttons touching */}
           <Button key="pop/close" label="close" onPress={closePopout} />
           <Button key="pop/copy" label="copy" onPress={copyAll} />
         </Box>
@@ -1048,13 +1049,13 @@ export const register: Register = (on, options) => {
     const pastIndex = past ? history.indexOf(past) : -1
     const scrubBar = history.length === 0 ? null : (
       <Box flexDirection="column">
-        <Box>
+        <Box gap={1}>{/* a cell apart: the terminal draws Buttons touching */}
           {(past ? pastIndex > 0 : true) && (
             <Button key="scrub-older" label="◂ older" onPress={() => scrubTo(stepScrub(history, past?.turnId ?? null, 'older'))} />
           )}
           {past && <Button key="scrub-newer" label="newer ▸" onPress={() => scrubTo(stepScrub(history, past.turnId, 'newer'))} />}
           {past && <Button key="scrub-live" label="live" onPress={() => scrubTo(null)} />}
-          {!past && <Text dimColor> live window</Text>}
+          {!past && <Text dimColor>live window</Text>}
         </Box>
         {past && <Text bold>{scrubLabel(history, ledger, past, fmt, columns)}</Text>}
       </Box>
@@ -1080,9 +1081,10 @@ export const register: Register = (on, options) => {
       <Text dimColor>{fitLine('Deferred rows and shifts show in the live window.', columns)}</Text>
     ) : (
       <Box flexDirection="column">
+        {/* On the table's grid (table-view.ts#deferredLine), cut to the pane. */}
         {deferred.map(row => (
           <Text key={row.name} dimColor>
-            □ {row.name.padEnd(22)} {fmt(row.tokens).padStart(7)} (outside window)
+            {fitLine(deferredLine(row.name, row.tokens, fmt, width), columns)}
           </Text>
         ))}
 
@@ -1196,24 +1198,38 @@ export const register: Register = (on, options) => {
     const turnsView = <Box flexDirection="column">{turnRows}</Box>
 
     // The pane's head: PANE_HEAD_ROWS rows (header, autocompact + count,
-    // tabs, a blank), the header cut to width so it stays one row.
+    // tabs, a blank), each kept to one row at any width:
+    //   - the header is cut to the pane (fitLine)
+    //   - the autocompact text gives way to the count button: fitted by
+    //     hand (display.ts#autocompactText) to the room the terminal's
+    //     `[ label ]` frame (label + 4 cells) and the gap leave, so it
+    //     shortens a word at a time and never cuts its number; where a
+    //     button isn't measured in cells (desktop, mobile) truncate-end and
+    //     maxLines={1} still hold it to one row (a phone wraps a cut without
+    //     maxLines)
+    const countLabel = `count: ${countMode}`
+    const autoRoom = columns > 0 ? columns - (countLabel.length + 4) - 1 : Infinity
+    const autoText = autocompactText(snap.autoCompactAt ? fmt(snap.autoCompactAt) : undefined, autoRoom)
     return (
       <Box flexDirection="column">
         <Text bold>{fitLine(`${fmt(shown.total)} / ${fmt(shown.max)} (${shown.percent}%) · ${shown.model}`, columns)}</Text>
-        <Box>
-          <Text dimColor>
-            {snap.autoCompactAt ? `autocompact at ${fmt(snap.autoCompactAt)}` : 'autocompact off'} ·{' '}
-          </Text>
+        <Box gap={1}>
+          {autoText !== '' && (
+            <Text dimColor wrap="truncate-end" maxLines={1}>
+              {autoText}
+            </Text>
+          )}
           {/* The count toggle: flips the countMode setting (reloads the mod). */}
           <Button
             key="count-mode"
-            label={`count: ${countMode}`}
+            label={countLabel}
             onPress={() => setCountMode($, countMode === 'exact' ? 'estimate' : 'exact')}
           />
         </Box>
 
-        {/* The tabs: the one in view is the primary button. */}
-        <Box>
+        {/* The tabs: the one in view is the primary button; a cell apart, as
+            the terminal draws Buttons touching. */}
+        <Box gap={1}>
           <Button
             key="tab-window"
             label="Window"

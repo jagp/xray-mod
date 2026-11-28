@@ -119,6 +119,11 @@ test('T6 viewport on mobile: no Client, the same slice as rows, page buttons', a
   expect(await ui.findAll({ type: 'Client' })).toHaveLength(0)
   expect(await text()).toContain(`▾ demo  1–12/${TOTAL}`)
   expect(await text()).toContain('Viewport demo')
+  // The fallback's buttons sit a cell apart (the terminal draws a faulted
+  // Client's fallback too, and draws gapless Buttons touching).
+  const buttonRow = (await ui.findAll({ type: 'Box' })).find(box =>
+    box.children.some(child => (child as { props?: { label?: string } }).props?.label === 'copy'))
+  expect(buttonRow?.props.gap).toBe(1)
 
   // A page down: the next twelve rows.
   await ui.press({ key: 'demo/down' })
