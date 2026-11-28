@@ -185,7 +185,8 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   `linesPan` atom) clamped to the whole table's reach. A click on a line
   runs its press (`linePresses`), a drag pans, ←/→ pan once a click
   focuses a block. Mobile, vscode and a faulted Client keep the cut
-  Buttons. "window at this turn" stays a Button. Not live-checked yet.
+  Buttons. "window at this turn" stays a Button. Owner live-checked 2026-11-28:
+  "all pass" (row clicks, drag, ←/→, both blocks together).
   Still open from the owner's list: the viewport's own title row is cut.
 - Row 3 (ledger vs per-step usage), 2026-11-28: passes. The header
   (196.2k) equals /context's total; in a 6-step turn each step's cache
