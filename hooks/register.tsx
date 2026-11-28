@@ -195,7 +195,10 @@ const LINES_PREFIX = 'lines/'
 //   - anywhere else, or after that Client failed there: each line cut to
 //     the pane (fitLine), a pressable one as a plain Button keyed by its
 //     press id, the rest as Text
-const drawLines = (elements: Elements, surface: Surface, key: string, lines: LineSpec[], pan: { column: number; maxColumn: number }, columns: number): JSX.Element[] => {
+// `pan` may carry the Window table's `divider` (lines-model.ts#LinesProps),
+// which lets a drag from it resize the name column.
+type Pan = { column: number; maxColumn: number; divider?: number }
+const drawLines = (elements: Elements, surface: Surface, key: string, lines: LineSpec[], pan: Pan, columns: number): JSX.Element[] => {
   const { Text, Button } = elements
   if (drawsClientHere(elements, surface, key)) {
     return [<elements.Client key={key} module="./lines.tsx" props={{ rows: lines, ...pan }} height={lines.length} />]
@@ -208,6 +211,36 @@ const drawLines = (elements: Elements, surface: Surface, key: string, lines: Lin
     return press ? <Button key={line.press} plain label={label} onPress={press} /> : <Text key={`${key}/${index}`} bold={line.bold} dimColor={line.dim}>{label}</Text>
   })
 }
+
+// A tab drawn top to bottom as items: a line (whole, not cut: it pans), or
+// an element that is no line (a viewport, a Button, a linked row).
+type PaneItem = { line: LineSpec } | { element: JSX.Element }
+
+// The items as drawn: each run of lines between two elements becomes one
+// block (drawLines), keyed `prefix` + its place, since a Client can't hold
+// another Client (a viewport) or a row the pane must draw itself. Every
+// block draws from the one `pan`, so the lines move as one table.
+//   1. a line joins the open run
+//   2. an element closes the run (drawn as a block) and is drawn itself
+//   3. the last run closes at the end
+const drawBlocks = (elements: Elements, surface: Surface, prefix: string, items: readonly PaneItem[], pan: Pan, columns: number): JSX.Element[] => {
+  const drawn: JSX.Element[] = []
+  let block: LineSpec[] = []
+  const closeBlock = () => {
+    if (block.length > 0) drawn.push(...drawLines(elements, surface, `${prefix}${drawn.length}`, block, pan, columns))
+    block = []
+  }
+  for (const item of items) {
+    if ('line' in item) block.push(item.line) //                                    1
+    else (closeBlock(), drawn.push(item.element)) //                                2
+  }
+  closeBlock() //                                                                    3
+
+  return drawn
+}
+
+// The lines among the items: what the pan's reach is measured over (maxColumnOf).
+const linesOf = (items: readonly PaneItem[]): LineSpec[] => items.flatMap(item => ('line' in item ? [item.line] : []))
 
 // Laid-out rows as Text rows, each styled as its layout says (a heading
 // bold, a fence or quote dim; a style a row lacks is left out, not drawn
@@ -1152,8 +1185,7 @@ export const register: Register = (on, options) => {
     //      PANE_HEAD_ROWS above the tab: the wheel needs it (stepBodyTop)
     //   2. runs of lines become blocks (drawLines), all drawn from one
     //      column, clamped to how far the longest line overhangs the pane
-    type TurnItem = { line: LineSpec } | { element: JSX.Element }
-    const items: TurnItem[] = []
+    const items: PaneItem[] = []
     const line = (spec: LineSpec) => items.push({ line: spec })
     const isTurnsView = view === 'turns'
     stepBodyTop = undefined
@@ -1181,21 +1213,9 @@ export const register: Register = (on, options) => {
         items.push({ element: <Button key={`${key}/window`} label="window at this turn" onPress={() => showWindow(turn.turnId)} /> })
       }
     }
-    const allLines = items.flatMap(item => ('line' in item ? [item.line] : [])) //  2
-    const maxColumn = maxColumnOf(allLines, columns)
+    const maxColumn = maxColumnOf(linesOf(items), columns) //                        2
     const pan = { column: clampColumn(await read($, linesPan), maxColumn), maxColumn }
-    const turnRows: JSX.Element[] = []
-    let block: LineSpec[] = []
-    const closeBlock = () => {
-      if (block.length > 0) turnRows.push(...drawLines(elements, e.surface, `${LINES_PREFIX}${turnRows.length}`, block, pan, columns))
-      block = []
-    }
-    for (const item of items) {
-      if ('line' in item) block.push(item.line)
-      else (closeBlock(), turnRows.push(item.element))
-    }
-    closeBlock()
-    const turnsView = <Box flexDirection="column">{turnRows}</Box>
+    const turnsView = <Box flexDirection="column">{drawBlocks(elements, e.surface, LINES_PREFIX, items, pan, columns)}</Box>
 
     // The pane's head: PANE_HEAD_ROWS rows (header, autocompact + count,
     // tabs, a blank), each kept to one row at any width:
