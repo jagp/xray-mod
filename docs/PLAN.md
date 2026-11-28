@@ -204,10 +204,16 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   a space stays before it in its 9-wide cell); deferred rows sit on the
   table's grid (`table-view.ts#deferredLine`), their tokens under the
   static column, cut to the pane.
-  The viewport fallback's button row (mobile, or a faulted Client on the
-  terminal) is a cell apart too; at 35 columns it still runs 48 cells
-  wide (fault path only, left as is). Evaluated (Fable, round 1
-  FIX-THEN-SHIP; fixes above). Live-only: how the terminal paints the
+  The viewport fallback's button row (the normal path on mobile and
+  vscode, which draw no Client; on the terminal a faulted Client) is a
+  cell apart too; with five buttons it runs 52 cells as terminal frames,
+  so a 35-column pane overflows it (no `flexWrap`; left as is). Calls made
+  for the owner: the wide row drops its old ` · ` separator (the gap
+  stands in for it), and below the short form the threshold is left out,
+  not shown bare (a lone `967.0k` beside `count: …` reads as the count).
+  Evaluated (Fable): round 1 FIX-THEN-SHIP, round 2 SHIP. Zero-slack rows
+  on the terminal: exact at 38 columns, estimate at 41 (a button painted
+  a cell wider would cut the text). Live-only: how the terminal paints the
   autocompact row and the gaps (desktop/vscode draw `xs` only between
   gapless Buttons, so native spacing may look different), the glyph
   widths of `≈ ÷ □ ◂ ▸`, a phone at accessibility text sizes (lifts
@@ -276,7 +282,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   kit, so the step cut needs a live check; the autocompact/count row was
   not width-fitted (its Button's frame can't be measured), so at very
   narrow widths the wheel's row count could be off by one (fixed on
-  feature/narrow-pane: the engine cuts the text, `truncate-end`); the `ui.fault`
+  feature/narrow-pane: the text is fitted by hand, display.ts#autocompactText); the `ui.fault`
   path is untested (the test kit can't raise one). Not live-checked.
 - [x] **T7 · Pop-out** (S). Expand opens a pane of its own; native scroll,
   Escape closes.
