@@ -15,9 +15,8 @@ export const COUNT_MODES: readonly CountMode[] = ['estimate', 'exact']
 export const clockTime = (at: number): string => new Date(at).toTimeString().slice(0, 5)
 
 // The shift log (register.tsx#pushShift, the last LOG_SIZE) as a viewport
-// document (T8c): one text section, a line per shift, newest first. A shift
-// another loop caused (a subagent's) is marked "agent ·", as a section
-// can't carry a row's dim style.
+// document (T8c): one text section, a line per shift, newest first. (A
+// subagent's shift names itself in its cause: "subagent step N".)
 export const shiftDocument = (shifts: readonly Shift[]): ViewDocument => ({
   title: 'shifts',
   sections: [
@@ -25,7 +24,7 @@ export const shiftDocument = (shifts: readonly Shift[]): ViewDocument => ({
       mode: 'text',
       body: [...shifts]
         .reverse()
-        .map(shift => `${shift.agentId ? 'agent · ' : ''}${clockTime(shift.at)} ${shift.cause} → ${shift.changes}`)
+        .map(shift => `${clockTime(shift.at)} ${shift.cause} → ${shift.changes}`)
         .join('\n'),
     },
   ],

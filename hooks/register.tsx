@@ -141,8 +141,9 @@ type WheelInput = Parameters<Hook<'ui.scroll'>>[1]
 // ui.scroll hooks ask this, then pass the tick on (next) unless it is
 // taken. (The engine wants each hook a literal with $ and next used in
 // place, so the shared part is this question, not a hook.)
-//   1. a person's tick whose pointer is over the viewport's body: scroll the
-//      viewport and answer true (the hook then leaves the pane where it is)
+//   1. a person's tick whose pointer is over the viewport's body, with
+//      somewhere to scroll to: scroll the viewport and answer true (the hook
+//      then leaves the pane where it is); a document that fits passes it on
 //   2. any other: remember where the pane goes, and answer false
 //   - `bodyTop`: the pane tree row the body starts at, undefined when the
 //     viewport isn't drawn (another tab, no step open)
@@ -157,7 +158,9 @@ const wheelScrollsViewport = async (
   const row = e.origin.kind === 'person' ? e.pointer?.row : undefined
   const top = row === undefined ? undefined : await bodyTop()
   const isCollapsed = ((await read($, viewports))[key] ?? INITIAL).collapsed
-  if (row !== undefined && top !== undefined && !isCollapsed && isOverViewport(paneOffsets[e.requestId] ?? 0, row, top, bodyRows(key))) {
+  const entry = cachedViewport(key)
+  const canScroll = entry !== undefined && entry.layout.rows.length > entry.height // a document that fits can't move
+  if (row !== undefined && top !== undefined && !isCollapsed && canScroll && isOverViewport(paneOffsets[e.requestId] ?? 0, row, top, bodyRows(key))) {
     await applyToViewport($, key, { type: 'scroll', by: e.by }) //  1
 
     return true
@@ -279,7 +282,9 @@ const SHIFT_HEIGHT = 6
 // The pane tree rows under the log viewport's body as last drawn: 0 for the
 // Client, 1 for the fallback's button row; undefined while it isn't drawn
 // (Turns tab, a past window, an empty log). The log is the pane's last
-// thing, so the wheel finds its body from the tree's bottom.
+// thing, so the wheel finds its body from the tree's bottom. Module memory
+// like paneOffsets and stepBodyTop: with a Client surface and a fallback
+// one both drawing the pane, the last draw wins (ui.scroll names no surface).
 let shiftRowsBelow: number | undefined
 
 // --- The Turns tab's step viewport (T6) ------------------------------------
@@ -388,8 +393,12 @@ export const summarize = (rows: Row[]): string =>
     .map(row => `${row.name} ${signed(row.delta)}`)
     .join(', ')
 
-const pushShift = ($: EngineInterface, shift: Shift) =>
-  update($, log, list => [...list, shift].slice(-LOG_SIZE))
+// Log a shift; the log's viewport (T8c) goes back to its top, where the
+// new shift is drawn, so a scrolled log never hides the newest.
+const pushShift = async ($: EngineInterface, shift: Shift) => {
+  await update($, viewports, all => ({ ...all, [SHIFT_KEY]: { ...(all[SHIFT_KEY] ?? INITIAL), offset: 0 } }))
+  await update($, log, list => [...list, shift].slice(-LOG_SIZE))
+}
 
 // How a measurement is run beyond its detail and cause:
 //   - isForced:  log a shift even when nothing moved
@@ -1008,15 +1017,15 @@ export const register: Register = (on, options) => {
     // What only the live window shows: the deferred rows and the shift log
     // (neither is stored per turn). A past turn shows a note in their place.
     // The shift log (T8c): a viewport of its own, last in the pane, drawn
-    // only on the live Window tab with a shift to show. Its document is
-    // laid out again when a shift arrives: the newest shift's time and the
-    // count name it, since a full log keeps its length.
+    // only on the live Window tab with a shift to show. Its document's own
+    // text names it, so a new shift lays it out again even when a full log
+    // keeps its length or two shifts share a time.
     shiftRowsBelow = undefined
     const isShiftLogShown = view === 'window' && !past && shifts.length > 0
     let shiftLog: JSX.Element = <Text dimColor>None yet.</Text>
     if (isShiftLogShown) {
-      const newest = shifts[shifts.length - 1]!
-      const entry = await laidOut(SHIFT_KEY, `${newest.at}/${shifts.length}`, columns, SHIFT_HEIGHT, () => shiftDocument(shifts))
+      const document = shiftDocument(shifts)
+      const entry = await laidOut(SHIFT_KEY, documentText(document), columns, SHIFT_HEIGHT, () => document)
       const state = (await read($, viewports))[SHIFT_KEY] ?? INITIAL
       shiftLog = drawViewport($, elements, e.surface, SHIFT_KEY, sliceProps(entry, state), columns)
       shiftRowsBelow = drawsClientHere(elements, e.surface, SHIFT_KEY) ? 0 : 1 // the fallback's buttons

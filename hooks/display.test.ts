@@ -39,14 +39,14 @@ test('an unexpected jump target falls back to os', () => {
   expect(toJumpTarget(undefined)).toBe('os')
 })
 
-test("the shift log as a document: newest first, another loop's shifts marked", () => {
+test('the shift log as a document: newest first, a line each', () => {
   const document = shiftDocument([
     { at: 0, cause: 'opened', changes: 'Messages +1.0k' },
     { at: 60_000, cause: 'Bash', changes: 'Messages +2.0k', agentId: 'agent-1' },
   ])
   expect(document.sections).toHaveLength(1)
   expect(document.sections[0]?.body.split('\n')).toEqual([
-    `agent · ${clockTime(60_000)} Bash → Messages +2.0k`,
+    `${clockTime(60_000)} Bash → Messages +2.0k`,
     `${clockTime(0)} opened → Messages +1.0k`,
   ])
 })
