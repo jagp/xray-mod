@@ -222,8 +222,11 @@ with per-step usage; human review.
   links as `os` until built. No built target takes `line` (a file URL has
   no place for one).
   Decisions (owner to ratify): the default follows this plan, so on this
-  machine memory-file links change from Explorer (`claudectl://`) to
-  `file:///`; setting `jumpTarget: claudectl` restores them. The title-bar
+  machine memory-file links change from Explorer (`claudectl://`, an owner
+  follow-up of 2026-11-15) to `file:///`, which opens the file in its
+  default app, and which VS Code's integrated terminal turns into Quick
+  Open (why the tui-dashboard built `claudectl://`); setting
+  `jumpTarget: claudectl` restores them. The title-bar
   link is deferred to T10: no viewport document has a source file yet
   (the demo, a step, a note), and a link would widen the title row's
   21-column floor and draw plain on desktop (non-`https:`).
