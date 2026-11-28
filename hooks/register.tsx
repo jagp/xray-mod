@@ -14,7 +14,9 @@ import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProp
 import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
 import { documentText, layout, rowText, withinBudget } from './viewport-layout'
 import type { LineRow, ViewDocument } from './viewport-layout'
-import { INITIAL, isOverViewport, titleBar } from './viewport-model'
+import { clampColumn, INITIAL, isOverViewport, titleBar } from './viewport-model'
+import { maxColumnOf } from './lines-model'
+import type { LineSpec, LinesIntent } from './lines-model'
 import { captureWindow, recordWindow, scrubbed, scrubLabel, sealWindows, stepScrub, windowTable } from './window-history'
 import type { Intent, ViewportProps } from './viewport-model'
 
@@ -44,6 +46,9 @@ const scrub = atom({ plugin: 'xray-mod', key: 'scrub' } as const, null)
 const stepView = atom({ plugin: 'xray-mod', key: 'stepView' } as const, null)
 // Each pop-out's sequence number (T7): the pop-out pane reads it to redraw.
 const popout = atom({ plugin: 'xray-mod', key: 'popout' } as const, 0)
+// How far the Turns tab's lines are panned sideways (lines.tsx): one column
+// for every block of them, so the step table moves as one.
+const linesPan = atom({ plugin: 'xray-mod', key: 'linesPan' } as const, 0)
 
 // The tally's total size in chars: what the ledger diffs to find what a step added.
 const totalChars = (tally: Readonly<Record<string, { chars: number }>>): number =>
@@ -174,6 +179,34 @@ const wheelScrollsViewport = async (
 // plain fallback): a surface with Clients, and that instance not faulted.
 const drawsClientHere = (elements: Elements, surface: Surface, key: string): elements is Extract<Elements, { Client: unknown }> =>
   drawsClient(surface) && 'Client' in elements && !faulted.has(`${surface}/${key}`)
+
+// The Turns tab's pressable lines, by press id, as the last draw made them.
+// A click in a lines Client arrives as a message (the ui.message hook in
+// register()), which runs the press found here, as a fallback Button's
+// onPress would. Each Turns draw fills it afresh.
+const linePresses = new Map<string, () => unknown>()
+// The Client key every block of lines starts with: how ui.message tells them from viewports.
+const LINES_PREFIX = 'lines/'
+
+// A block of lines (lines-model.ts#LineSpec) under the Client key `key`:
+//   - terminal / desktop: one lines.tsx Client, a row per line, drawn from
+//     `column` (it pans: a drag, or ←/→ once a click focuses it)
+//   - anywhere else, or after that Client failed there: each line cut to
+//     the pane (fitLine), a pressable one as a plain Button keyed by its
+//     press id, the rest as Text
+const drawLines = (elements: Elements, surface: Surface, key: string, lines: LineSpec[], column: number, columns: number): JSX.Element[] => {
+  const { Text, Button } = elements
+  if (drawsClientHere(elements, surface, key)) {
+    return [<elements.Client key={key} module="./lines.tsx" props={{ rows: lines, column }} height={lines.length} />]
+  }
+
+  return lines.map((line, index) => {
+    const label = fitLine(line.text, columns)
+    const press = line.press === undefined ? undefined : linePresses.get(line.press)
+
+    return press ? <Button key={line.press} plain label={label} onPress={press} /> : <Text key={`${key}/${index}`} bold={line.bold} dimColor={line.dim}>{label}</Text>
+  })
+}
 
 // Laid-out rows as Text rows, each styled as its layout says (a heading
 // bold, a fence or quote dim; a style a row lacks is left out, not drawn
@@ -625,13 +658,25 @@ export const register: Register = (on, options) => {
     )
   })
 
-  // A viewport's Client posted an Intent (viewport.tsx). Any pane's viewport
-  // lands here, found by its Client key in the viewport-host.ts cache:
+  // A Client posted (the engine takes one ui.message hook per plugin).
+  // A block of Turns lines (lines.tsx), by its key's LINES_PREFIX:
+  //   - pan: every block's column moves (the atom write redraws them all);
+  //     the far edge is clamped where the lines are drawn, which knows the width
+  //   - press: run what the last draw registered for that id (linePresses)
+  // A viewport (viewport.tsx), from any pane, found by its Client key in
+  // the viewport-host.ts cache:
   //   - copy: the whole document (not just the slice) goes to the clipboard
-  //   - scroll / toggle: fold into the atom, and answer with the next slice
-  //     at once ({ props }), so the Client moves without waiting for the
-  //     pane's redraw (which the atom write also brings)
+  //   - scroll / pan / toggle: fold into the atom, and answer with the next
+  //     slice at once ({ props }), so the Client moves without waiting for
+  //     the pane's redraw (which the atom write also brings)
   on('ui.message', async ($, e, next) => {
+    if (e.element.startsWith(LINES_PREFIX)) {
+      const posted = e.data as LinesIntent
+      if (posted.type === 'pan') await update($, linesPan, () => Math.max(0, posted.to))
+      else await linePresses.get(posted.press)?.()
+
+      return {}
+    }
     if (!cachedViewport(e.element)) return next(e)
     const intent = e.data as Intent
     if (intent.type === 'copy') {
@@ -703,9 +748,9 @@ export const register: Register = (on, options) => {
   // the plain fallback on that surface from its next draw (drawViewport):
   // the risk table's answer to a Client the desktop can't run.
   on('ui.fault', async ($, e, next) => {
-    if (e.module.endsWith('viewport.tsx')) {
+    if (e.module.endsWith('viewport.tsx') || e.module.endsWith('lines.tsx')) {
       faulted.add(`${e.surface}/${e.element}`)
-      $.ui.log(`xray-mod: viewport ${e.element} failed on ${e.surface} (${e.phase}), drawing plain rows`)
+      $.ui.log(`xray-mod: Client ${e.element} failed on ${e.surface} (${e.phase}), drawing plain rows`)
     }
 
     return next(e)
@@ -1061,7 +1106,8 @@ export const register: Register = (on, options) => {
     )
 
     // The Turns tab: newest turn first; an open turn shows its step table.
-    // Lines are cut to the pane's width (ledger.ts#fitLine) rather than wrapped.
+    // Lines are never wrapped: on terminal and desktop they pan sideways in
+    // lines Clients (drawLines); elsewhere they are cut to the pane (fitLine).
     // A turn with a stored window ends with a button that shows it (T5c).
     const hasWindow = (turnId: string) => history.some(one => one.turnId === turnId)
     const showWindow = async (turnId: string) => {
@@ -1093,36 +1139,58 @@ export const register: Register = (on, options) => {
       return drawViewport($, elements, e.surface, STEP_KEY, sliceProps(entry, state), columns)
     }
 
-    // The Turns tab's rows, top to bottom, each one drawn row (lines are
-    // cut to width), so the open step viewport's place in the pane is its
-    // index here plus the PANE_HEAD_ROWS above the tab: the wheel needs it.
-    // Built only while the Turns tab shows: an open step reads the transcript
-    // whenever its anchors move (a running step, on every stored row).
-    const turnRows: JSX.Element[] = []
+    // The Turns tab, built in two passes. Only while the Turns tab shows:
+    // an open step reads the transcript whenever its anchors move (a running
+    // step, on every stored row).
+    //   1. the items, top to bottom, each one drawn row: a line (whole, not
+    //      cut: it pans), or an element (the step viewport, a window button).
+    //      A pressable line's action goes into linePresses under its id. The
+    //      open step viewport's place in the pane is its index here plus the
+    //      PANE_HEAD_ROWS above the tab: the wheel needs it (stepBodyTop)
+    //   2. runs of lines become blocks (drawLines), all drawn from one
+    //      column, clamped to how far the longest line overhangs the pane
+    type TurnItem = { line: LineSpec } | { element: JSX.Element }
+    const items: TurnItem[] = []
+    const line = (spec: LineSpec) => items.push({ line: spec })
     const isTurnsView = view === 'turns'
     stepBodyTop = undefined
-    if (isTurnsView && ledger.length === 0) turnRows.push(<Text key="no-turns" dimColor>No turns yet: the ledger starts with the next turn.</Text>)
-    for (const turn of isTurnsView ? [...ledger].reverse() : []) {
+    if (isTurnsView) linePresses.clear()
+    if (isTurnsView && ledger.length === 0) line({ text: 'No turns yet: the ledger starts with the next turn.', dim: true })
+    for (const turn of isTurnsView ? [...ledger].reverse() : []) { //               1
       const key = `turn/${turn.turnId}`
       const isOpen = open[key] === true
-      turnRows.push(<Button key={key} plain label={turnTitle(turn, isOpen ? '▾' : '▸', columns)} onPress={() => toggle(key)} />)
+      linePresses.set(key, () => toggle(key))
+      line({ text: turnTitle(turn, isOpen ? '▾' : '▸'), press: key })
       if (!isOpen) continue
-      turnRows.push(<Text key={`${key}/head`} bold dimColor>{fitLine(STEP_HEAD, columns)}</Text>)
+      line({ text: STEP_HEAD, bold: true, dim: true })
       for (const [position] of turn.steps.entries()) {
         const isPicked = isStepOpen(turn.turnId, position)
-        turnRows.push(
-          <Button key={`${key}/${position}`} plain label={stepLine(turn, position, fmt, columns, isPicked ? '▾ ' : '▸ ')} onPress={() => pickStep(turn.turnId, position)} />,
-        )
+        const stepKey = `${key}/${position}`
+        linePresses.set(stepKey, () => pickStep(turn.turnId, position))
+        line({ text: stepLine(turn, position, fmt, Infinity, isPicked ? '▾ ' : '▸ '), press: stepKey })
         if (!isPicked) continue
-        stepBodyTop = PANE_HEAD_ROWS + turnRows.length + 1 // under the viewport's title row
-        turnRows.push(await stepViewport(turn, position))
-        turnRows.push(<Text key={`${key}/${position}/note`} dimColor>{fitLine(STEP_NOTE, columns)}</Text>)
+        stepBodyTop = PANE_HEAD_ROWS + items.length + 1 // under the viewport's title row
+        items.push({ element: await stepViewport(turn, position) })
+        line({ text: STEP_NOTE, dim: true })
       }
-      turnRows.push(<Text key={`${key}/total`} dimColor>{fitLine(totalLine(turn, fmt), columns)}</Text>)
+      line({ text: totalLine(turn, fmt), dim: true })
       if (hasWindow(turn.turnId)) {
-        turnRows.push(<Button key={`${key}/window`} label="window at this turn" onPress={() => showWindow(turn.turnId)} />)
+        items.push({ element: <Button key={`${key}/window`} label="window at this turn" onPress={() => showWindow(turn.turnId)} /> })
       }
     }
+    const allLines = items.flatMap(item => ('line' in item ? [item.line] : [])) //  2
+    const column = clampColumn(await read($, linesPan), maxColumnOf(allLines, columns))
+    const turnRows: JSX.Element[] = []
+    let block: LineSpec[] = []
+    const closeBlock = () => {
+      if (block.length > 0) turnRows.push(...drawLines(elements, e.surface, `${LINES_PREFIX}${turnRows.length}`, block, column, columns))
+      block = []
+    }
+    for (const item of items) {
+      if ('line' in item) block.push(item.line)
+      else (closeBlock(), turnRows.push(item.element))
+    }
+    closeBlock()
     const turnsView = <Box flexDirection="column">{turnRows}</Box>
 
     // The pane's head: PANE_HEAD_ROWS rows (header, autocompact + count,

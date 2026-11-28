@@ -162,6 +162,8 @@ declare module 'claude-code' {
       // Bumped by each pop-out (T7), so an open pop-out pane draws again
       // with the document just popped; the document itself is module memory.
       popout: number
+      // How far the Turns tab's lines are panned sideways (lines.tsx).
+      linesPan: number
     }
   }
 }
