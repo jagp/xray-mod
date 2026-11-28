@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8 done; Checkpoint B (human review) pending; T8b next.
+Status: T0–T8, T8c done; Checkpoint B (human review) pending; T8b held for it; T9 next.
 
 ## Overview
 
@@ -233,9 +233,21 @@ with per-step usage; human review.
 - [ ] **T8b · Resizable columns** (M). Drag a column divider, as the pane's
   own left wall drags. Pane rows only take presses; a drag (pointer down,
   move, up) reaches a `Client` region alone, so the table moves into a
-  `Client` like the viewport. Do after T6.
-- [ ] **T8c · Scrollable shift log** (S). The log holds its last 12 entries
+  `Client` like the viewport. Do after T6. Held for Checkpoint B
+  (2026-11-27): it rewrites the table that review looks at.
+- [x] **T8c · Scrollable shift log** (S). The log holds its last 12 entries
   in a viewport of its own instead of scrolling with the whole pane. After T6.
+  Done: on the live Window tab the log is a 6-row viewport (key `shifts`,
+  `display.ts#shiftDocument`), newest first, with the viewport's collapse,
+  copy and pop-out; a past window and an empty log draw none. The main
+  pane's one wheel hook picks the viewport by tab; the log is the pane's
+  last thing, so its body is found from the tree's bottom (`contentRows`)
+  rather than by counting the rows above it (tests pin its exact six rows
+  on the terminal, a scrolled pane and the mobile fallback). A new shift
+  returns the log to its top; a log that fits leaves the wheel to the
+  pane (any viewport now does). A subagent's shift no longer draws dim
+  (a section has no per-row style); its cause names it.
+  Not live-checked: the wheel's bottom anchor on real surfaces.
 
 ### Phase 4: Drill-down leaves
 - [ ] **T9 · Memory files** (S). File text via `$.fs.read`, source link.

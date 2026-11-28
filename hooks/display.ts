@@ -1,6 +1,9 @@
 // Display helpers shared by the text preview (/xray-mod-attribution) and the
 // T5 pane. Pure: unit-tested in display.test.ts.
 
+import type { Shift } from '../types'
+import type { ViewDocument } from './viewport-layout'
+
 // How the numbers were counted, from the countMode setting (plugin.json
 // userConfig): `estimate` sends no API calls; `exact` asks the engine for a
 // full breakdown, which counts each tool schema and memory file exactly.
@@ -10,6 +13,22 @@ export const COUNT_MODES: readonly CountMode[] = ['estimate', 'exact']
 
 // A timestamp as the pane shows it: local "HH:MM" (the shift log, the scrub bar).
 export const clockTime = (at: number): string => new Date(at).toTimeString().slice(0, 5)
+
+// The shift log (register.tsx#pushShift, the last LOG_SIZE) as a viewport
+// document (T8c): one text section, a line per shift, newest first. (A
+// subagent's shift names itself in its cause: "subagent step N".)
+export const shiftDocument = (shifts: readonly Shift[]): ViewDocument => ({
+  title: 'shifts',
+  sections: [
+    {
+      mode: 'text',
+      body: [...shifts]
+        .reverse()
+        .map(shift => `${clockTime(shift.at)} ${shift.cause} → ${shift.changes}`)
+        .join('\n'),
+    },
+  ],
+})
 
 // Read the setting defensively: anything unexpected falls back to estimate,
 // the mode that costs nothing.
