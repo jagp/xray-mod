@@ -195,8 +195,9 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
 - T8 links and T8c wheel, 2026-11-28: pass. Owner ratified T8's default
   call the other way: "change it to claudectl" (plugin.json default now
   `claudectl`; `os` stays selectable). Title-bar link deferral: unanswered.
-- Open: row 6 (compaction order), run by the owner's /compact next (table vs /context, toggle, ledger, scrub, queued prompt,
-  compaction) and T8, T8c.
+- Row 6 passes (2026-11-28, owner's /compact, his word "pass"): the last turn before
+  compaction kept its pre-compaction window; the compaction was not filed against it.
+  All six rows plus T7, T8 links and T8c pass: Checkpoint B is done.
 
 ### Phase 3: Viewport, finished
 - [x] **T6 · Viewport** (M). text / code / markdown modes, gutter,
