@@ -177,7 +177,8 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   fenced lines) keep their whole line hook-side and pan together; ←/→
   pan `PAN_STEP` (8) once a click focuses the viewport, and a drag on
   its body pans with the pointer. Wrapped text and the title row never
-  pan. Still open: the Turns tab's turn titles and step lines, which are
+  pan. Owner live-checked 2026-11-28 in the viewport demo: "both work"
+  (keys and drag). Still open: the Turns tab's turn titles and step lines, which are
   pane Buttons; a `Client` can't hold the step viewport's `Client`, so
   they'd become `Client` segments above and below it.
 - Row 3 (ledger vs per-step usage), 2026-11-28: passes. The header
