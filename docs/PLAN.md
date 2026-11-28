@@ -187,7 +187,19 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   focuses a block. Mobile, vscode and a faulted Client keep the cut
   Buttons. "window at this turn" stays a Button. Owner live-checked 2026-11-28:
   "all pass" (row clicks, drag, ←/→, both blocks together).
-  Still open from the owner's list: the viewport's own title row is cut.
+  Still open from the owner's list: the viewport's own title row is cut
+  (by design, T6: the title gives way first so `[−] [open] [copy]` stay
+  on the row clicks are tested on). How it should read instead is the
+  owner's call (queued in Todoist 2026-11-28); any second row changes
+  the Client's height, its `y === 0` hit test and `stepBodyTop`.
+- Narrow-pane layout fixes (feature/narrow-pane, 2026-11-28, not yet
+  live-checked): the autocompact text is cut by the engine
+  (`truncate-end`) where the count button begins, so the row stays one
+  row; the tabs, the scrub buttons and the pop-out's close/copy are a
+  cell apart (`gap={1}`); the active badge reads `≈ char÷4` (8 wide, so
+  a space stays before it in its 9-wide cell); deferred rows sit on the
+  table's grid (`table-view.ts#deferredLine`), their tokens under the
+  static column, cut to the pane.
 - Row 3 (ledger vs per-step usage), 2026-11-28: passes. The header
   (196.2k) equals /context's total; in a 6-step turn each step's cache
   read equals the step before's whole input (uncached + write + read),
