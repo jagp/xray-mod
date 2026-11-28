@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T7 done; Checkpoint B (human review) pending; T8 next.
+Status: T0–T8 done; Checkpoint B (human review) pending; T8b next.
 
 ## Overview
 
@@ -26,9 +26,10 @@ snapshots of the window at any past turn.
   so the active total matches the engine's `Messages` row.
 - **Counting mode** is a `countMode` setting plus an in-pane toggle, always
   signposted by a badge (`≈ estimate` / `exact · API`) and last-count time.
-- **Jump-to-definition** goes through one `resolveHref(path, line)` chosen by a
-  `jumpTarget` setting. Only `os` (`file:///`) is implemented; `vscode` and
-  `claudectl` are declared stubs. The settings panel is deferred.
+- **Jump-to-definition** goes through one `resolveHref(path, line, target)`
+  chosen by a `jumpTarget` setting (default `os`, a `file:///` URL).
+  `claudectl` (the tui-dashboard's Explorer address) is built too; `vscode`
+  is a declared stub that links as `os`. The settings panel is deferred.
 - **Per-turn data** comes from `turn.start` / `turn.complete` brackets and
   `turn.step`, whose resolved response carries each request's `usage`
   (uncached / cache-write / cache-read input, output).
@@ -208,11 +209,27 @@ with per-step usage; human review.
   the Client counts as the person's ask (placement under 144 columns),
   whether the focus request is refused, and what the main pane does while
   the pop-out shows.
-- [ ] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
+- [x] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
   (default `os`), title-bar link. Started early: `display.ts#sourceHref`
   builds the tui-dashboard's `claudectl://open/...` address (else `file://`)
   and memory-file rows use it. Skills and agents need their file found
   first (T10, T13).
+  Done: `display.ts#resolveHref(path, line, target)` replaces `sourceHref`;
+  `jumpTarget` (plugin.json userConfig: `os` | `claudectl` | `vscode`,
+  default `os`) is read like `countMode`, an unknown value meaning `os`.
+  `os` is a file URL with a Windows drive kept (`file:///C:/…`);
+  `claudectl` is the old address (Windows paths; else as `os`); `vscode`
+  links as `os` until built. No built target takes `line` (a file URL has
+  no place for one).
+  Decisions (owner to ratify): the default follows this plan, so on this
+  machine memory-file links change from Explorer (`claudectl://`, an owner
+  follow-up of 2026-11-15) to `file:///`, which opens the file in its
+  default app, and which VS Code's integrated terminal turns into Quick
+  Open (why the tui-dashboard built `claudectl://`); setting
+  `jumpTarget: claudectl` restores them. The title-bar
+  link is deferred to T10: no viewport document has a source file yet
+  (the demo, a step, a note), and a link would widen the title row's
+  21-column floor and draw plain on desktop (non-`https:`).
 - [ ] **T8b · Resizable columns** (M). Drag a column divider, as the pane's
   own left wall drags. Pane rows only take presses; a drag (pointer down,
   move, up) reaches a `Client` region alone, so the table moves into a
@@ -223,7 +240,9 @@ with per-step usage; human review.
 ### Phase 4: Drill-down leaves
 - [ ] **T9 · Memory files** (S). File text via `$.fs.read`, source link.
 - [ ] **T10 · Skills** (M). Listing text (static); each invocation's body and
-  outputs (active); SKILL.md path discovery best-effort.
+  outputs (active); SKILL.md path discovery best-effort. Picks up T8's
+  title-bar link: a viewport whose document has a source file (a skill's
+  SKILL.md) links to it through `resolveHref`.
 - [ ] **T11 · MCP / tools** (S–M). Schema (check whether `$.tool.list()`
   carries it); each call's input and result.
 - [ ] **T12 · Messages** (M). Live transcript viewport, auto-follow.
