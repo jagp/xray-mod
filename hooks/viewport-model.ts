@@ -76,6 +76,11 @@ export const apply = (
 
 export const clampColumn = (column: number, maxColumn: number): number => Math.max(0, Math.min(column, maxColumn))
 
+// ←/→ pan PAN_STEP columns from `column`, where the view sits now; any
+// other key is not a pan (null). Shared with the Turns lines (lines-model.ts).
+export const keyToPan = (key: string, column: number): { type: 'pan'; to: number } | null =>
+  key === 'left' ? { type: 'pan', to: column - PAN_STEP } : key === 'right' ? { type: 'pan', to: column + PAN_STEP } : null
+
 // Translate a key the focused Client received into an Intent:
 //   - up/down move one line, pageup/pagedown one window
 //   - home/end move by the whole length; clampOffset lands them on the edges
@@ -83,8 +88,8 @@ export const clampColumn = (column: number, maxColumn: number): number => Math.m
 //   - any other key is not ours (null)
 // Key names are the engine's (`up`, `pageup`, ...): ClientKeyEvent.key.
 export const keyToIntent = (key: string, height: number, total: number, column = 0): Intent | null => {
-  if (key === 'left') return { type: 'pan', to: column - PAN_STEP }
-  if (key === 'right') return { type: 'pan', to: column + PAN_STEP }
+  const pan = keyToPan(key, column)
+  if (pan) return pan
   const distanceByKey: Record<string, number> = {
     up: -1,
     down: 1,
