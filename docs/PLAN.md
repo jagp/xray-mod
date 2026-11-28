@@ -377,8 +377,8 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   (`table-view.ts#labelWidthFor`: null is auto, else held to 8..60,
   `clampLabelWidth`). `lines-model.ts#pointerStep` takes the `divider`
   and the new `width` intent. `linePresses` is now emptied on every
-  main-pane draw and filled for the tab in view (it was emptied on Turns
-  draws only). Tests read the table through `lines.kit.ts`
+  draw of either tab, just before that tab fills it (it was emptied on
+  Turns draws only), so no press is left from the other tab. Tests read the table through `lines.kit.ts`
   (`drawnText` now joins what the lines Clients drew, so a "not drawn"
   check can't pass by looking past a Client; `pressRow` for the table's
   presses); `shift-log.harness.test.ts` counts viewports only.
@@ -390,13 +390,19 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     returns the width to auto instead of pressing the row.
   - Mobile, vscode and a faulted Client draw at the pane's fit
     (`fitLabelWidth`), ignoring a stored width, since nothing there can
-    drag or reset it. Their rows are today's Buttons and keys, labels cut
-    to the pane (`fitLine`) as the Turns fallback cuts, which changes
-    nothing at 46 columns and up (the fitted rows fit).
-  Deviation from the acceptance: at 35 columns a memory-file row's
-  number tail (past its name) is cut on the terminal, since that row
-  stays a pane row and doesn't pan (above); its name and link show.
-  Every other table line and both heading lines pan into view (tested).
+    drag or reset it. Their rows are today's Buttons and keys. The sum
+    line is still a wrapping Text there (so a phone keeps the "active
+    scaled" note); the other lines are cut to the pane (`fitLine`) as the
+    Turns fallback cuts, which changes nothing at 46 columns and up
+    (the fitted rows fit) but, below that, cuts a row with `…` where it
+    used to be left to the surface (a deviation from "fallback unchanged").
+  Deviation from the acceptance: at 35 columns a memory-file row is
+  38 cells at the auto width and doesn't pan (it stays a pane row,
+  above), so its number tail is cut on the terminal unless the name
+  column is dragged to 17 or less (marker and name fill the name column,
+  then 18 cells of numbers: by arithmetic, not tested); its name and link
+  always show. Every other table line and both heading lines pan into
+  view (tested).
   Not live-checked: the drag on the divider and the `│` glyph on a real
   terminal and desktop; whether a resize drag feels right at one cell's
   target; the memory rows' misalignment with a panned table (they draw
