@@ -340,6 +340,35 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   (`fitLabelWidth`'s 20 floor makes them 38 wide today), and the
   narrow-pane fixes (deferred grid, badge width, gaps) and memory-file
   links survive the move.
+  Design (settled 2026-11-28, before building):
+  - No second Client: the Window table (both heading lines, the group,
+    item and closing rows, the sum line, the deferred rows) is drawn as
+    `LineSpec[]` through `register.tsx#drawLines`, split into blocks as the
+    Turns tab is (a Client can't hold a Client). The split point is where
+    T9+ will put a leaf viewport between two blocks; leaves aren't built now.
+  - One stored value: the name column's width (atom `labelWidth`, `null`
+    = auto = `table-view.ts#fitLabelWidth`), clamped to 8..60 when drawn.
+    Both number cells stay 9 wide (the badge fix needs it), so only the
+    name|static divider resizes (a call for the owner).
+  - Gestures (`lines-model.ts#pointerStep`): a click (down, up, no move)
+    is the row's press; a drag that starts on the divider cell (the hit
+    test adds the pan column; the divider comes in as `divider` on
+    LinesProps) resizes, the width measured from the drag's start as
+    `dragTarget` measures a pan; a drag anywhere else, and ←/→, pan. A
+    click on the divider (no move) returns the width to auto.
+  - The pan is clamped when drawn, as the width is: the pane's width and
+    the table's reach change under the stored values. The table pans in a
+    state key of its own (`tablePan`), not the Turns tab's `linesPan`.
+  - Pane-only marks stay out of `table-view.ts`, which
+    `/xray-mod-attribution` shares; `table-view.ts` takes a width, not pane state.
+  - Press ids are today's Button keys (`skill`, `agent#close`, …), so the
+    mobile, vscode and faulted-Client fallback keeps its keys.
+  - Memory-file links: the docs don't say whether a `Link` drawn inside a
+    Client that binds `onPointer` still opens on the terminal (a Client
+    holds the pointer from down to up), so memory-file item rows stay
+    today's pane rows (the name a Link, terminal only) between two blocks.
+    They don't pan until T9 re-homes the link; T10's title-bar link has the
+    same open question (LIVE-ONLY).
 - [x] **T8c · Scrollable shift log** (S). The log holds its last 12 entries
   in a viewport of its own instead of scrolling with the whole pane. After T6.
   Done: on the live Window tab the log is a 6-row viewport (key `shifts`,
