@@ -1,3 +1,4 @@
 # Engine-generated typings, rewritten on each load
 .claude-plugin/types/
 node_modules/
+omnilog.md
