@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b not yet live-checked; T9–T13 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9–T13 next.
 
 ## Overview
 
@@ -407,6 +407,8 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   terminal and desktop; whether a resize drag feels right at one cell's
   target; the memory rows' misalignment with a panned table (they draw
   unpanned); the deferred rows inside the Client on a real surface.
+  Accepted 2026-12-01 (owner: "looks good, finish feature and move on"):
+  the three calls above stand, and the branch merges.
 - [x] **T8c · Scrollable shift log** (S). The log holds its last 12 entries
   in a viewport of its own instead of scrolling with the whole pane. After T6.
   Done: on the live Window tab the log is a 6-row viewport (key `shifts`,
