@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Node, Table } from './contributions'
 import { columnBadges } from './display'
-import { CLOSE_ROW_AFTER, deferredLine, fitLabelWidth, formatRow, headerLines, sumLine, visibleRows } from './table-view'
+import { CLOSE_ROW_AFTER, deferredLine, fitLabelWidth, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
 
 // A hand-built table: Skills with two items, Memory with one long path, and
 // a System row that has no items (so it can never open).
@@ -81,6 +81,13 @@ test('the name column fits the pane, within bounds', () => {
   expect(fitLabelWidth(400)).toBe(60)
   const [, skills] = visibleRows(TABLE, () => false)
   expect(formatRow(skills!, fmt, 40)).toBe(`▸ ${'Skills'.padEnd(38)}${'200'.padStart(9)}${'3000'.padStart(9)} ×2 ~`)
+})
+
+test('a stored name width is clamped to 8..60; none (null) fits the pane', () => {
+  expect(labelWidthFor(null, 80)).toBe(fitLabelWidth(80)) // auto
+  expect(labelWidthFor(24, 80)).toBe(24) // a width dragged to stays, whatever the pane
+  expect(labelWidthFor(3, 80)).toBe(8) // too narrow to name anything
+  expect(labelWidthFor(90, 80)).toBe(60) // past what strands the numbers
 })
 
 test('a line lines its numbers up and marks calls and inferred links', () => {

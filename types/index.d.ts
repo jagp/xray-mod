@@ -164,6 +164,12 @@ declare module 'claude-code' {
       popout: number
       // How far the Turns tab's lines are panned sideways (lines.tsx).
       linesPan: number
+      // How far the Window tab's table is panned sideways (T8b): its own
+      // column, so panning one tab leaves the other where it was.
+      tablePan: number
+      // The table's name column width a divider drag set (T8b), or null for
+      // auto (table-view.ts#fitLabelWidth); clamped when drawn (labelWidthFor).
+      labelWidth: number | null
     }
   }
 }

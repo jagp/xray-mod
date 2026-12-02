@@ -1,6 +1,7 @@
 // lines-model.ts: pure logic for a block of pannable one-row lines, the
-// Turns tab's turn titles and step lines (lines.tsx draws them). No engine
-// calls here, so it is unit-testable (lines-model.test.ts).
+// Turns tab's turn titles and step lines and the Window tab's table
+// (lines.tsx draws them). No engine calls here, so it is unit-testable
+// (lines-model.test.ts).
 //
 // Why a Client at all: a pane row only takes presses, and the owner wanted
 // the cut lines reachable by a drag and by ←/→ (Checkpoint B, 2026-11-28),
@@ -14,6 +15,7 @@
 //   - the CLIENT draws each line from the column, and posts a pan or a
 //     press back; it keeps only the drag in progress
 
+import { clampLabelWidth } from './table-view'
 import { clampColumn, dragTarget } from './viewport-model'
 import type { DragStart } from './viewport-model'
 
@@ -22,13 +24,18 @@ import type { DragStart } from './viewport-model'
 export type LineSpec = { text: string; press?: string; bold?: true; dim?: true }
 
 // column: the pan, shared by every block; maxColumn: how far the whole
-// table pans (its longest line's overhang), which a block's own rows can't tell.
-export type LinesProps = { rows: LineSpec[]; column: number; maxColumn: number }
+// table pans (its longest line's overhang), which a block's own rows can't tell;
+// divider: the Window table's name|static divider (T8b), as a column of
+// the lines' own text (the name column's width); absent, nothing resizes.
+export type LinesProps = { rows: LineSpec[]; column: number; maxColumn: number; divider?: number }
 
-export type LinesIntent = { type: 'pan'; to: number } | { type: 'press'; press: string }
+// width: the name column's new width, or null for auto (a click on the divider).
+export type LinesIntent = { type: 'pan'; to: number } | { type: 'press'; press: string } | { type: 'width'; to: number | null }
 
-// A drag in progress; `moved` once it has panned, so its `up` is no click.
-export type Gesture = DragStart & { moved: boolean }
+// A drag in progress; `moved` once it has panned or resized, so its `up` is
+// no click; `width` (the divider's column at the down) when it started on
+// the divider, which makes it a resize.
+export type Gesture = DragStart & { moved: boolean; width?: number }
 
 // The furthest the lines pan at `columns` wide: the longest line's overhang.
 export const maxColumnOf = (rows: readonly LineSpec[], columns: number): number =>
@@ -38,29 +45,47 @@ export const maxColumnOf = (rows: readonly LineSpec[], columns: number): number 
 export const shownText = (row: LineSpec, column: number, columns: number): string => row.text.slice(column, column + columns)
 
 // One pointer event against the block, as a small state machine:
-//   1. down: a gesture starts here (nothing posted yet: it may be a click)
-//   2. move with a button held: pan to where the drag has got to, clamped
-//      to [0, props.maxColumn], the whole table's reach; post only a
-//      column that differs from the one drawn, and mark the gesture moved
-//   3. up: a gesture that never moved is a click on the line under it,
-//      which posts that line's press (a line without one does nothing);
-//      the gesture ends either way
+//   1. down: a gesture starts here (nothing posted yet: it may be a click);
+//      on the divider's cell (the text column under the pointer is x plus
+//      the pan) it is a resize, and keeps the width it started from
+//   2. move with a button held, a resize: the width follows the pointer
+//      from the drag's start (right widens), held to 8..60
+//      (table-view.ts#clampLabelWidth); post only a width that differs
+//      from the one drawn, and mark the gesture moved
+//   3. move with a button held, any other: pan to where the drag has got
+//      to, clamped to [0, props.maxColumn], the whole table's reach; post
+//      only a column that differs from the one drawn, and mark it moved
+//   4. up: a gesture that never moved is a click: on the divider it puts
+//      the width back to auto (null); elsewhere it posts the press of the
+//      line under it (a line without one does nothing); the gesture ends
+//      either way
 // Returns the next gesture (null: none; undefined: unchanged) and what to post.
 export const pointerStep = (
   gesture: Gesture | null | undefined,
   event: { type: string; x: number; y: number; button?: string },
   props: LinesProps,
 ): { gesture?: Gesture | null; post?: LinesIntent } => {
-  if (event.type === 'down') return { gesture: { x: event.x, column: props.column, moved: false } } //  1
-  if (!gesture) return {}
-  if (event.type === 'move' && event.button !== undefined) { //                                        2
-    const to = clampColumn(dragTarget(gesture, event.x), props.maxColumn)
-    if (to === props.column) return {}
+  if (event.type === 'down') { //                                                                      1
+    const isOnDivider = props.divider !== undefined && event.x + props.column === props.divider
 
-    return { gesture: gesture.moved ? undefined : { ...gesture, moved: true }, post: { type: 'pan', to } }
+    return { gesture: { x: event.x, column: props.column, moved: false, ...(isOnDivider ? { width: props.divider } : {}) } }
   }
-  if (event.type === 'up') { //                                                                       3
-    const press = gesture.moved ? undefined : props.rows[event.y]?.press
+  if (!gesture) return {}
+  const moved = gesture.moved ? undefined : { ...gesture, moved: true }
+  if (event.type === 'move' && event.button !== undefined && gesture.width !== undefined) { //           2
+    const to = clampLabelWidth(gesture.width + (event.x - gesture.x))
+
+    return to === props.divider ? {} : { gesture: moved, post: { type: 'width', to } }
+  }
+  if (event.type === 'move' && event.button !== undefined) { //                                        3
+    const to = clampColumn(dragTarget(gesture, event.x), props.maxColumn)
+
+    return to === props.column ? {} : { gesture: moved, post: { type: 'pan', to } }
+  }
+  if (event.type === 'up') { //                                                                       4
+    if (gesture.moved) return { gesture: null, post: undefined }
+    if (gesture.width !== undefined) return { gesture: null, post: { type: 'width', to: null } }
+    const press = props.rows[event.y]?.press
 
     return { gesture: null, post: press === undefined ? undefined : { type: 'press', press } }
   }

@@ -16,7 +16,7 @@ import { pathTail } from './display'
 //            doesn't mean scrolling back up to its group row
 export type ViewRow = {
   kind: 'group' | 'item' | 'close'
-  key: string //          unique per row; also the Button key
+  key: string //          unique per row; also its press id and fallback Button key
   groupKey: string //     the group this row belongs to: what a toggle flips
   label: string //        memory files already cut to their path's tail
   source?: string //      a file the row came from, for a link (memory files)
@@ -41,6 +41,18 @@ export const CLOSE_ROW_AFTER = 8
 // pane still shows a name and a wide one doesn't strand the numbers.
 export const fitLabelWidth = (columns: number): number =>
   Math.min(60, Math.max(20, columns - 2 * CELL_WIDTH - TAIL_WIDTH))
+
+// The name column a person dragged to (T8b), as drawn:
+//   1. none stored (null): auto, fitted to the pane (fitLabelWidth)
+//   2. a stored width: kept whatever the pane's width, but held to 8..60
+//      (clampLabelWidth), so a name still shows and the numbers aren't
+//      stranded. Clamped here, when drawn, so a value stored before a
+//      bound changed still draws.
+export const labelWidthFor = (stored: number | null, columns: number): number =>
+  stored === null ? fitLabelWidth(columns) : clampLabelWidth(stored) //  1, 2
+
+// A name width held to 8..60; also what a divider drag posts (lines-model.ts#pointerStep).
+export const clampLabelWidth = (width: number): number => Math.min(60, Math.max(8, width))
 
 // Flatten the table into the rows to draw:
 //   1. every group, in the table's own order
@@ -132,7 +144,8 @@ export const formatRow = (row: ViewRow, fmt: (n: number) => string, labelWidth =
 // A deferred row (counted, but outside the window: a deferred tool's schema)
 // on the table's own grid: "□ " and its name in the name column, its tokens
 // in the static column, then "(outside window)" where the active column and
-// calls tail would be. The pane cuts it to its width (ledger.ts#fitLine).
+// calls tail would be. The pane pans it with the table, or, where nothing
+// pans (mobile, vscode), cuts it to its width (ledger.ts#fitLine).
 export const deferredLine = (name: string, tokens: number, fmt: (n: number) => string, labelWidth = LABEL_WIDTH): string =>
   `□ ${nameCell(name, '□ ', labelWidth)}${cell(tokens, fmt)} (outside window)`
 

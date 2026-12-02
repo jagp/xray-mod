@@ -53,3 +53,39 @@ test('a drag clamps to the whole table\'s reach (props.maxColumn), not its own b
   const start = { x: 5, column: 37, moved: false }
   expect(pointerStep(start, { type: 'move', x: 4, y: 0, button: 'left' }, shortBlock).post).toEqual({ type: 'pan', to: 38 })
 })
+
+// The Window table's rows (T8b): the name|static divider at column 12,
+// the table panned 2, so the divider is drawn at x 10.
+const TABLE = { rows: [{ text: '▸ Skills       200  3000', press: 'skill' }], column: 2, maxColumn: 15, divider: 12 }
+
+test('a drag that starts on the divider resizes the name column, measured from its start', () => {
+  const down = pointerStep(undefined, { type: 'down', x: 10, y: 0, button: 'left' }, TABLE)
+  expect(down.gesture).toEqual({ x: 10, column: 2, moved: false, width: 12 })
+  // Right widens, left narrows: the divider follows the pointer, not the pan.
+  expect(pointerStep(down.gesture, { type: 'move', x: 14, y: 0, button: 'left' }, TABLE)).toEqual({
+    gesture: { ...down.gesture!, moved: true },
+    post: { type: 'width', to: 16 },
+  })
+  expect(pointerStep(down.gesture, { type: 'move', x: 7, y: 0, button: 'left' }, TABLE).post).toEqual({ type: 'width', to: 9 })
+  // Held to 8..60 (table-view.ts#clampLabelWidth); a width already drawn posts nothing.
+  expect(pointerStep(down.gesture, { type: 'move', x: -40, y: 0, button: 'left' }, TABLE).post).toEqual({ type: 'width', to: 8 })
+  expect(pointerStep(down.gesture, { type: 'move', x: 200, y: 0, button: 'left' }, TABLE).post).toEqual({ type: 'width', to: 60 })
+  expect(pointerStep(down.gesture, { type: 'move', x: 10, y: 0, button: 'left' }, TABLE)).toEqual({})
+  // The up after a resize presses nothing.
+  expect(pointerStep({ ...down.gesture!, moved: true }, { type: 'up', x: 14, y: 0, button: 'left' }, TABLE)).toEqual({ gesture: null, post: undefined })
+})
+
+test('a click on the divider returns the width to auto, not the row\'s press', () => {
+  const down = pointerStep(undefined, { type: 'down', x: 10, y: 0, button: 'left' }, TABLE)
+  expect(pointerStep(down.gesture, { type: 'up', x: 10, y: 0, button: 'left' }, TABLE)).toEqual({ gesture: null, post: { type: 'width', to: null } })
+})
+
+test('off the divider, a click still presses and a drag still pans', () => {
+  const down = pointerStep(undefined, { type: 'down', x: 3, y: 0, button: 'left' }, TABLE)
+  expect(down.gesture).toEqual({ x: 3, column: 2, moved: false }) // no width: not a resize
+  expect(pointerStep(down.gesture, { type: 'up', x: 3, y: 0, button: 'left' }, TABLE).post).toEqual({ type: 'press', press: 'skill' })
+  expect(pointerStep(down.gesture, { type: 'move', x: 1, y: 0, button: 'left' }, TABLE).post).toEqual({ type: 'pan', to: 4 })
+  // Lines with no divider (the Turns tab) never resize, even at that cell.
+  const { divider: _, ...turns } = TABLE
+  expect(pointerStep(undefined, { type: 'down', x: 10, y: 0, button: 'left' }, turns).gesture).toEqual({ x: 10, column: 2, moved: false })
+})

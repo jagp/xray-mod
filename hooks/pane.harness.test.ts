@@ -1,8 +1,11 @@
 import { expect, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
 import { columnBadges } from './display'
+import { drawnText, linesKeys, linesText, pressRow } from './lines.kit'
+import type { LinesProps } from './lines-model'
 import { PANE } from './register'
-import { headerLines } from './table-view'
+import { fitLabelWidth, headerLines } from './table-view'
 
 // T5 check, end to end through the engine's test kit: /xrm opens the main
 // pane and measures the window (register.tsx#measure stores the breakdown
@@ -43,14 +46,6 @@ const PANE_PROPS = {
   view: {},
 } as const
 
-// Every Text and Button label drawn in the pane, one string.
-const drawnText = async (ui: { findAll: (query: { type: string }) => Promise<{ text?: string }[]> }) => {
-  const texts = await ui.findAll({ type: 'Text' })
-  const buttons = await ui.findAll({ type: 'Button' })
-
-  return [...texts, ...buttons].map(one => one.text ?? '').join('\n')
-}
-
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`T5 table on ${surface}: groups closed, a press opens one, the sum checks`, async ($, on) => {
     // Each hook stands for the engine beneath the plugin.
@@ -89,20 +84,20 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(before).toContain(headerLines('tokens', columnBadges('exact'))[1])
 
     // A press on the group row opens it: items appear, largest first.
-    await ui.press({ key: 'skill' })
+    await pressRow(ui, 'skill')
     const after = await drawnText(ui)
     expect(after).toContain('▾ Skills')
     expect(after.indexOf('namesmith')).toBeLessThan(after.indexOf('plugin-authoring'))
 
     // A second press closes it again.
-    await ui.press({ key: 'skill' })
+    await pressRow(ui, 'skill')
     expect(await drawnText(ui)).not.toContain('namesmith')
 
     // A memory file's name is a link that opens the file (the default
     // jumpTarget, claudectl: Explorer with the file selected, the owner's
     // Checkpoint B call), on the terminal only: remote surfaces open
     // https: links alone.
-    await ui.press({ key: 'memory' })
+    await pressRow(ui, 'memory')
     const links = await ui.findAll({ type: 'Link' })
     if (surface === 'terminal') {
       expect(links.map(link => link.props.href)).toEqual(['claudectl://open/C:/Users/me/My%20Rules/CLAUDE.md'])
@@ -113,9 +108,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     }
 
     // A long list (10 agents) ends with a closing row; pressing it closes the group.
-    await ui.press({ key: 'agent' })
+    await pressRow(ui, 'agent')
     expect(await drawnText(ui)).toContain('agent-9')
-    await ui.press({ key: 'agent#close' })
+    await pressRow(ui, 'agent#close')
     expect(await drawnText(ui)).not.toContain('agent-9')
 
     // The count button: measures in the other mode first, then writes the
@@ -147,7 +142,145 @@ test('the jumpTarget setting decides where a memory link goes (os here)', { opti
   await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
   for (let turn = 0; turn < 50; turn += 1) await Promise.resolve()
   const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: PANE, props: PANE_PROPS })
-  await ui.press({ key: 'memory' })
+  await pressRow(ui, 'memory')
   expect((await ui.findAll({ type: 'Link' })).map(link => link.props.href)).toEqual(['file:///C:/Users/me/My%20Rules/CLAUDE.md'])
   await ui.unmount()
 })
+
+// --- T8b: the table in lines Clients, the name column resizable ----------
+
+// The engine beneath, /xrm run and its measure let finish, then the main
+// pane mounted on the terminal at `bodyColumns` (the T5 test above does the
+// same inline, step by step).
+const openTerminal = async (
+  $: Parameters<TestBody>[0],
+  on: Parameters<TestBody>[1],
+  bodyColumns = 100,
+) => {
+  on('command.register', () => ({ value: { command: 'xrm' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('clock.now', () => ({ value: 0 }))
+  on('session.usage', () => ({ value: { context: { window: 200_000, tokens: 53_000, percent: 27, breakdown: BREAKDOWN } } as never }))
+  await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: bodyColumns } })
+  for (let turn = 0; turn < 50; turn += 1) await Promise.resolve()
+
+  return $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: PANE, props: { ...PANE_PROPS, bodyColumns } })
+}
+
+type Mounted = Awaited<ReturnType<typeof openTerminal>>
+
+// Each table block's Client key and the props it was drawn with (rows, pan, divider).
+const tableBlocks = async (ui: Mounted) =>
+  (await ui.findAll({ type: 'Client' }))
+    .filter(found => String(found.props.module).endsWith('lines.tsx'))
+    .map(found => ({ key: found.key as string, props: found.props.props as LinesProps }))
+
+// A drag on a block's first row, from x `from` to x `to`.
+const drag = async (ui: Mounted, key: string, from: number, to: number) => {
+  await ui.pointer({ type: 'down', x: from, y: 0, button: 'left', in: key })
+  await ui.pointer({ type: 'move', x: to, y: 0, button: 'left', in: key })
+  await ui.pointer({ type: 'up', x: to, y: 0, button: 'left', in: key })
+}
+
+// A click (down, up, no move) on a block's first row at x.
+const clickAt = async (ui: Mounted, key: string, x: number) => {
+  await ui.pointer({ type: 'down', x, y: 0, button: 'left', in: key })
+  await ui.pointer({ type: 'up', x, y: 0, button: 'left', in: key })
+}
+
+test('T8b: a drag from the divider resizes the name column, clamped; a click on it goes back to auto', async ($, on) => {
+  const ui = await openTerminal($, on, 50)
+  await pressRow(ui, 'memory') // its file row (a pane row, with its Link) splits the table in two blocks
+  expect(await tableBlocks(ui)).toHaveLength(2)
+  const auto = fitLabelWidth(50) // 24
+  const badges = columnBadges('exact')
+  const [head] = await tableBlocks(ui)
+  expect(head!.props.divider).toBe(auto)
+  expect(await linesText(ui)).toContain(headerLines('tokens', badges, auto)[1])
+
+  // Right six cells: the name column is 30 wide, on every block.
+  await drag(ui, head!.key, auto, auto + 6)
+  expect(await linesText(ui)).toContain(headerLines('tokens', badges, 30)[1])
+  expect((await tableBlocks(ui)).every(block => block.props.divider === 30)).toBe(true)
+
+  // Far right, then far left: held to 60, then to 8.
+  await drag(ui, head!.key, 30, 500)
+  expect((await tableBlocks(ui))[0]!.props.divider).toBe(60)
+  await drag(ui, head!.key, 60, -500)
+  expect((await tableBlocks(ui))[0]!.props.divider).toBe(8)
+
+  // A click on the divider (no move) returns it to the pane's fit.
+  await clickAt(ui, head!.key, 8)
+  expect((await tableBlocks(ui))[0]!.props.divider).toBe(auto)
+  await ui.unmount()
+})
+
+test('T8b: off the divider a click still opens a group and a drag pans the whole table', async ($, on) => {
+  const ui = await openTerminal($, on, 35)
+  await pressRow(ui, 'skill') // a click at x 0: the group opens
+  await pressRow(ui, 'memory') // and a second block, under the memory file's row
+  expect(await tableBlocks(ui)).toHaveLength(2)
+  expect(await drawnText(ui)).toContain('namesmith')
+  for (const block of await linesKeys(ui)) await ui.resize({ columns: 35, rows: 40, in: block })
+
+  const [head] = await tableBlocks(ui)
+  await drag(ui, head!.key, 10, 8) // left two cells, off the divider (20): every block pans two
+  for (const block of await tableBlocks(ui)) expect(block.props.column).toBe(2)
+  // The title line, its divider cell (20, the static column's first) marked │.
+  const title = headerLines('tokens', columnBadges('exact'), fitLabelWidth(35))[0]!
+  const marked = `${title.slice(0, 20)}│${title.slice(21)}`
+  expect(await linesText(ui)).toContain(marked.slice(2, 2 + 35))
+  await ui.unmount()
+})
+
+test('T8b: at 35 columns every table line, both heading lines too, can be panned into view', async ($, on) => {
+  const ui = await openTerminal($, on, 35)
+  for (const group of ['skill', 'agent']) await pressRow(ui, group)
+  for (const block of await linesKeys(ui)) await ui.resize({ columns: 35, rows: 40, in: block })
+  const [head] = await tableBlocks(ui)
+  await drag(ui, head!.key, 10, -500) // as far as the table goes (x 10: off the divider)
+
+  const blocks = await tableBlocks(ui)
+  const shown = await linesText(ui)
+  const texts = blocks.flatMap(block => block.props.rows.map(row => row.text))
+  const headings = headerLines('tokens', columnBadges('exact'), fitLabelWidth(35))
+  expect(texts).toContain(headings[1])
+  expect(texts.some(text => text.startsWith(headings[0]!.slice(0, 20)))).toBe(true)
+  expect(texts.some(text => text.startsWith('sum '))).toBe(true)
+  expect(texts.some(text => text.includes('agent-9'))).toBe(true)
+  for (const block of blocks) {
+    expect(block.props.column).toBe(block.props.maxColumn)
+    for (const text of block.props.rows.map(row => row.text)) {
+      expect(text.length).toBeLessThanOrEqual(block.props.column + 35) // its end is in view
+      expect(shown).toContain(text.slice(block.props.column, block.props.column + 35))
+    }
+  }
+  await ui.unmount()
+})
+
+for (const surface of ['mobile', 'vscode'] as const) {
+  test(`T8b: on ${surface} the table stays Buttons and Text at the pane's fit, whatever width was dragged`, async ($, on) => {
+    // A width dragged on the terminal first: the fallback can't reset it, so it keeps auto.
+    const terminal = await openTerminal($, on, 50)
+    const [head] = await tableBlocks(terminal)
+    await drag(terminal, head!.key, fitLabelWidth(50), 40)
+    await terminal.unmount()
+
+    const ui = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: { ...PANE_PROPS, bodyColumns: 50 } })
+    expect(await ui.findAll({ type: 'Client' })).toHaveLength(0)
+    const skills = (await ui.findAll({ type: 'Button' })).find(button => button.key === 'skill')
+    expect(skills?.text?.startsWith(`▸ ${'Skills'.padEnd(fitLabelWidth(50) - 2)} `)).toBe(true)
+    await ui.press({ key: 'skill' }) // today's keys still open and close
+    expect(await drawnText(ui)).toContain('namesmith')
+    await ui.press({ key: 'agent' })
+    expect(await drawnText(ui)).toContain('agent-9')
+    await ui.press({ key: 'agent#close' })
+    expect(await drawnText(ui)).not.toContain('agent-9')
+    await ui.unmount()
+
+    // Narrower than the sum line: it still wraps whole, as before T8b, not cut to the pane.
+    const narrow = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: { ...PANE_PROPS, bodyColumns: 20 } })
+    expect((await narrow.findAll({ type: 'Text' })).map(one => one.text)).toContain('sum 53.0k of 53.0k used')
+    await narrow.unmount()
+  })
+}

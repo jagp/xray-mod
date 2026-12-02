@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { isViewport } from './lines.kit'
 import { PANE } from './register'
 import { stepViewKit } from './step-view.kit'
 
@@ -103,7 +104,7 @@ test('T8c a new shift redraws the log at its top, even when the log is full', as
 
 test('T8c an empty log says so, with no viewport', async ($, on) => {
   const { ui } = await setUp($, on, 0)
-  expect(await ui.findAll({ type: 'Client' })).toHaveLength(0)
+  expect((await ui.findAll({ type: 'Client' })).filter(isViewport)).toHaveLength(0) // the table's lines Clients aside (T8b)
   expect((await ui.findAll({ type: 'Text' })).map(one => one.text).join('\n')).toContain('None yet.')
   await ui.unmount()
 })
