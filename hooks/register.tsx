@@ -4,10 +4,10 @@ import type { EngineInterface, Hook, Register, UiOpenResult } from 'claude-code'
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable } from './contributions'
-import { autocompactText, columnBadges, COUNT_MODES, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
+import { autocompactText, columnBadges, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
-import { deferredLine, fitLabelWidth, formatParts, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
+import { deferredLine, fitLabelWidth, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
@@ -44,6 +44,8 @@ const windows = atom({ plugin: 'xray-mod', key: 'windows' } as const, [], { shap
 const scrub = atom({ plugin: 'xray-mod', key: 'scrub' } as const, null)
 // The step whose rows the Turns tab shows in a viewport, or null (T6).
 const stepView = atom({ plugin: 'xray-mod', key: 'stepView' } as const, null)
+// The memory file whose text the Window tab shows in a viewport, or null (T9).
+const memoryView = atom({ plugin: 'xray-mod', key: 'memoryView' } as const, null)
 // Each pop-out's sequence number (T7): the pop-out pane reads it to redraw.
 const popout = atom({ plugin: 'xray-mod', key: 'popout' } as const, 0)
 // How far the Turns tab's lines are panned sideways (lines.tsx): one column
@@ -384,6 +386,35 @@ const PANE_HEAD_ROWS = 4
 // The main pane's tree row where the open step viewport's body starts, set
 // as the pane draws (undefined: none open): the wheel routing's input.
 let stepBodyTop: number | undefined
+
+// --- The Window tab's memory-file viewport (T9) -----------------------------
+// One viewport, under the memory file's table row it opens from, over that
+// file's text. The text lives in the viewport cache (viewport-host.ts),
+// module memory, never in an atom: a file can be long.
+const MEMORY_KEY = 'memory'
+const MEMORY_HEIGHT = 12
+// The most of a memory file one read takes; a longer file shows this much
+// and a note (display.ts#memoryDocument). Memory files run a few KiB.
+const MEMORY_READ_BYTES = 256 * 1024
+// The main pane's tree row where the open memory viewport's body starts,
+// set as the pane draws (undefined: none drawn): the wheel routing's input,
+// as stepBodyTop is the Turns tab's.
+let memoryBodyTop: number | undefined
+
+// A memory file's text as a document:
+//   1. its size, to know whether one read takes all of it
+//   2. the text, at most MEMORY_READ_BYTES of it (fs.read rejects past 4 MiB)
+//   3. a read refused or failing (moved, deleted, a hook said no): a note
+const readMemory = async ($: EngineInterface, path: string): Promise<ViewDocument> => {
+  try {
+    const { size } = await $.fs.stat(path) //                                    1
+    const text = await $.fs.read(path, { length: MEMORY_READ_BYTES }) //        2
+
+    return memoryDocument(path, typeof text === 'string' ? text : '', size > MEMORY_READ_BYTES ? MEMORY_READ_BYTES : undefined)
+  } catch {
+    return noteDocument(pathTail(path), "Can't read it: moved, deleted or refused since it was counted.") // 3
+  }
+}
 
 // Where a step ends:
 //   - the next step's start anchor
@@ -994,15 +1025,18 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   // The main pane's wheel: on the Turns tab the open step viewport (its body
-  // top as drawn), on the Window tab the shift log (its body the tree's last
-  // rows, above any fallback buttons: ui.scroll's contentRows).
+  // top as drawn), on the Window tab the open memory file's, then the shift
+  // log (its body the tree's last rows, above any fallback buttons:
+  // ui.scroll's contentRows).
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     const isTurns = (await read($, tab)) === 'turns'
-    const key = isTurns ? STEP_KEY : SHIFT_KEY
-    const bodyTop = async () =>
-      isTurns ? stepBodyTop : shiftRowsBelow === undefined ? undefined : e.contentRows - shiftRowsBelow - bodyRows(SHIFT_KEY)
+    if (isTurns) return (await wheelScrollsViewport($, e, STEP_KEY, async () => stepBodyTop)) ? {} : next(e)
+    // The Window tab has two: the open memory file's (its body top as
+    // drawn), then the shift log's, found from the tree's bottom.
+    if (await wheelScrollsViewport($, e, MEMORY_KEY, async () => memoryBodyTop)) return {}
+    const shiftBodyTop = async () => (shiftRowsBelow === undefined ? undefined : e.contentRows - shiftRowsBelow - bodyRows(SHIFT_KEY))
 
-    return (await wheelScrollsViewport($, e, key, bodyTop)) ? {} : next(e)
+    return (await wheelScrollsViewport($, e, SHIFT_KEY, shiftBodyTop)) ? {} : next(e)
   })
 
   // The opener: a live percentage pill beside the footer's mode labels.
@@ -1040,9 +1074,11 @@ export const register: Register = (on, options) => {
   //          open list, are pressable (a click on the line, or the
   //          fallback's Button); either flips the group's open state in the
   //          `expanded` atom, and that write redraws the pane
-  //        - items show under an open group; one with a source file (memory)
-  //          has its name drawn as a link that opens the file
-  //          (display.ts#resolveHref, per jumpTarget); the sum line closes the table
+  //        - items show under an open group; in the live window one with a
+  //          source file (memory) is pressable too, and opens the file's text
+  //          in a viewport beneath it (T9: `memoryView`, readMemory), with a
+  //          link under that which opens the file itself (terminal only;
+  //          display.ts#resolveHref, per jumpTarget); the sum line closes the table
   //   4. deferred rows: counted, but outside the window; the table's last lines
   //   5. the shift log, newest first
   //   Turns tab:
@@ -1081,36 +1117,60 @@ export const register: Register = (on, options) => {
     const scrubTo = (turnId: string | null) => update($, scrub, () => turnId)
     const toggle = (key: string) => update($, expanded, all => ({ ...all, [key]: !all[key] }))
 
-    // One table row as an item (drawBlocks draws it):
+    // A memory file's row opens (or closes) its text in a viewport beneath
+    // it (T9); one file at a time, kept in the `memoryView` atom. As a step
+    // does (pickStep), a pick puts the viewport's scroll and collapse back to
+    // the start and drops the cached text, so a reopened file reads afresh.
+    const openMemory = await read($, memoryView)
+    const pickMemory = async (path: string) => {
+      forgetViewport(MEMORY_KEY)
+      await update($, viewports, all => ({ ...all, [MEMORY_KEY]: INITIAL }))
+      await update($, memoryView, () => (openMemory === path ? null : path))
+    }
+    // The open file's viewport, its text read (readMemory) only when the
+    // file or its counted size changes, or the width does (viewport-host.ts).
+    const memoryViewport = async (path: string, tokens: number) => {
+      const entry = await laidOut(MEMORY_KEY, `${path}/${tokens}`, columns, MEMORY_HEIGHT, () => readMemory($, path))
+      const state = (await read($, viewports))[MEMORY_KEY] ?? INITIAL
+
+      return drawViewport($, elements, e.surface, MEMORY_KEY, sliceProps(entry, state), columns)
+    }
+
+    // One table row as items (drawBlocks draws them):
     //   1. a group with items, or a closing row: a line whose press flips
     //      the group (its id is the row's key, the fallback Button's key)
-    //   2. a memory file on the terminal: a row the pane draws itself, its
-    //      name a Link that opens the file. Not a line: whether a Link in a
-    //      Client that holds the pointer still opens is unknown (LIVE-ONLY),
-    //      so these rows split the blocks and don't pan, until T9. The
-    //      remote surfaces open https: alone, so there the name is a line.
+    //   2. a memory file in the live window: a line (it pans with the
+    //      table) whose press opens the file's text beneath it; open, the
+    //      viewport follows, then on the terminal a row with a Link that
+    //      opens the file itself. That Link is a row of its own, outside
+    //      any Client: whether a Link inside a Client that holds the pointer
+    //      still opens is unknown (LIVE-ONLY). The remote surfaces open
+    //      https: alone, so there is no Link there. A past window shows the
+    //      row plain: the file now may not be the file then
     //   3. any other: a plain line, an item dim
-    const tableItem = (row: ViewRow): PaneItem => {
+    const rowItems = async (row: ViewRow): Promise<PaneItem[]> => {
       if (row.hasChildren || row.kind === 'close') { //                                 1
         linePresses.set(row.key, () => toggle(row.groupKey))
-        return { line: { text: formatRow(row, fmt, width), press: row.key } }
+        return [{ line: { text: formatRow(row, fmt, width), press: row.key } }]
       }
-      if (row.source && e.surface === 'terminal') { //                                  2
-        // Link only the name; its padding and the numbers stay plain text.
-        const { marker, label, numbers } = formatParts(row, fmt, width)
-        const name = label.trimEnd()
-        return {
-          element: (
-            <Box key={row.key}>
-              <Text dimColor>{marker}</Text>
-              <Link href={resolveHref(row.source, undefined, jumpTarget)} label={name} />
-              <Text dimColor>{label.slice(name.length)}{numbers}</Text>
-            </Box>
-          ),
-        }
-      }
+      const line: LineSpec = { text: formatRow(row, fmt, width), ...(row.kind === 'item' ? { dim: true as const } : {}) }
+      if (!row.source || past) return [{ line }] //                                     3
+      const path = row.source //                                                       2
+      linePresses.set(row.key, () => pickMemory(path))
+      if (openMemory !== path) return [{ line: { ...line, press: row.key } }]
 
-      return { line: { text: formatRow(row, fmt, width), ...(row.kind === 'item' ? { dim: true as const } : {}) } } // 3
+      return [
+        { line: { ...line, press: row.key } },
+        { element: await memoryViewport(path, row.static) },
+        ...(e.surface === 'terminal'
+          ? [{ element: (
+              <Box key={`${row.key}/open`}>
+                <Text dimColor>  open the file: </Text>
+                <Link href={resolveHref(path, undefined, jumpTarget)} label={pathTail(path)} />
+              </Box>
+            ) }]
+          : []),
+      ]
     }
     const deferred = snap.rows.filter(row => row.kind === 'deferred')
 
@@ -1163,7 +1223,7 @@ export const register: Register = (on, options) => {
     //   1. the two heading lines, the title's divider cell marked where it
     //      drags (markDivider: a pane-only mark, kept out of table-view.ts,
     //      which /xray-mod-attribution shares)
-    //   2. the rows (tableItem), their presses put in linePresses afresh
+    //   2. the rows (rowItems), their presses put in linePresses afresh
     //      (emptied just before, so no press is left from the Turns tab);
     //      the sum line closes the table. Where nothing pans (the fallback)
     //      the sum stays a wrapping Text, as before T8b, so a phone keeps
@@ -1172,12 +1232,22 @@ export const register: Register = (on, options) => {
     //      (table-view.ts#deferredLine); the fallback cuts them to the pane
     //   4. the pan, clamped to how far the longest line overhangs the pane
     const tableItems: PaneItem[] = []
+    memoryBodyTop = undefined
     if (view === 'window') {
       const [title = '', badgeLine = ''] = headerLines('tokens', badges, width) //        1
       tableItems.push({ line: { text: isTablePannable ? markDivider(title, width) : title, bold: true } })
       tableItems.push({ line: { text: badgeLine, dim: true } })
       linePresses.clear() //                                                              2
-      tableItems.push(...rows.map(tableItem))
+      for (const row of rows) {
+        const items = await rowItems(row)
+        // The open memory file's row brings more than its line: the
+        // viewport is its second item. Where the viewport's body starts in
+        // the pane's tree, for the wheel: the pane's head, the scrub bar's
+        // one row (a live window has no label row under it), the items
+        // above the viewport, its title row.
+        if (items.length > 1) memoryBodyTop = PANE_HEAD_ROWS + (history.length > 0 ? 1 : 0) + tableItems.length + 1 + 1
+        tableItems.push(...items)
+      }
       const sum = sumLine(table, fmt)
       tableItems.push(isTablePannable ? { line: { text: sum, dim: true } } : { element: <Text key="sum" dimColor>{sum}</Text> })
       for (const row of past ? [] : deferred) { //                                        3

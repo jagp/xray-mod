@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9–T13 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10–T13 next.
 
 ## Overview
 
@@ -424,7 +424,32 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   Not live-checked: the wheel's bottom anchor on real surfaces.
 
 ### Phase 4: Drill-down leaves
-- [ ] **T9 · Memory files** (S). File text via `$.fs.read`, source link.
+- [x] **T9 · Memory files** (S). File text via `$.fs.read`, source link.
+  Done (feature/memory-files): in the live window a memory file's table
+  row is a line now (it pans with the table, which closes T8b's 35-column
+  deviation: tested), and its press opens the file's text in a viewport
+  beneath it (key `memory`, 12 rows; one file at a time, the `memoryView`
+  atom; `register.tsx#readMemory`, `display.ts#memoryDocument`). The
+  text is module memory (the viewport cache), never state; one read takes
+  at most 256 KiB, a longer file ending in a "cut at" note; a read that
+  fails draws "Can't read it". The document is laid out again when the
+  file's counted tokens or the width change, and a reopen reads afresh.
+  On the terminal a row under the viewport links to the file (`open the
+  file:`, per jumpTarget), a pane row outside any Client. The wheel tries
+  the memory viewport's body (counted from the top) before the shift log's
+  (from the bottom): tested together, row for row.
+  Calls made for the owner:
+  - Opening the file is two clicks now (the row, then the link under its
+    text) where it was one (the name was the link).
+  - A past window draws memory rows plain, with no viewport and no link:
+    the file today may not be the file that turn counted.
+  - The row has no ▸/▾ mark (its marker cell is the table's item mark);
+    it is pressable without a cue.
+  Not tested: the past window's plain rows (by reading, not a test).
+  Not live-checked: the viewport and link on a real terminal and desktop;
+  whether a click on a dim item row reads as clickable.
+  Accepted 2026-12-01 (owner: "finish it"): the three calls above stand,
+  and the branch merges; the live check is queued in Todoist.
 - [ ] **T10 · Skills** (M). Listing text (static); each invocation's body and
   outputs (active); SKILL.md path discovery best-effort. Picks up T8's
   title-bar link: a viewport whose document has a source file (a skill's

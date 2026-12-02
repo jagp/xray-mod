@@ -37,6 +37,9 @@ const BREAKDOWN = {
   agents: Array.from({ length: 10 }, (_, index) => ({ agentType: `agent-${index}`, tokens: 10 })),
 }
 
+// The memory file's row: its press id is its table key (contributions.ts#childOf).
+const MEMORY_FILE_ROW = `memory/${BREAKDOWN.memoryFiles[0]!.path}`
+
 const PANE_PROPS = {
   title: 'Context',
   isFocused: true,
@@ -93,11 +96,12 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await pressRow(ui, 'skill')
     expect(await drawnText(ui)).not.toContain('namesmith')
 
-    // A memory file's name is a link that opens the file (the default
-    // jumpTarget, claudectl: Explorer with the file selected, the owner's
-    // Checkpoint B call), on the terminal only: remote surfaces open
-    // https: links alone.
+    // A memory file's row opens its text (T9), and under that a link that
+    // opens the file (the default jumpTarget, claudectl: Explorer with the
+    // file selected, the owner's Checkpoint B call), on the terminal only:
+    // remote surfaces open https: links alone.
     await pressRow(ui, 'memory')
+    await pressRow(ui, MEMORY_FILE_ROW) // no fs stub here: the text reads "Can't read it" (memory-view.harness.test.ts reads it)
     const links = await ui.findAll({ type: 'Link' })
     if (surface === 'terminal') {
       expect(links.map(link => link.props.href)).toEqual(['claudectl://open/C:/Users/me/My%20Rules/CLAUDE.md'])
@@ -143,6 +147,7 @@ test('the jumpTarget setting decides where a memory link goes (os here)', { opti
   for (let turn = 0; turn < 50; turn += 1) await Promise.resolve()
   const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: PANE, props: PANE_PROPS })
   await pressRow(ui, 'memory')
+  await pressRow(ui, MEMORY_FILE_ROW) // the link shows under the file's open text (T9)
   expect((await ui.findAll({ type: 'Link' })).map(link => link.props.href)).toEqual(['file:///C:/Users/me/My%20Rules/CLAUDE.md'])
   await ui.unmount()
 })
@@ -190,8 +195,8 @@ const clickAt = async (ui: Mounted, key: string, x: number) => {
 
 test('T8b: a drag from the divider resizes the name column, clamped; a click on it goes back to auto', async ($, on) => {
   const ui = await openTerminal($, on, 50)
-  await pressRow(ui, 'memory') // its file row (a pane row, with its Link) splits the table in two blocks
-  expect(await tableBlocks(ui)).toHaveLength(2)
+  await pressRow(ui, 'memory') // its file row is a line too since T9: still one block
+  expect(await tableBlocks(ui)).toHaveLength(1)
   const auto = fitLabelWidth(50) // 24
   const badges = columnBadges('exact')
   const [head] = await tableBlocks(ui)
@@ -218,8 +223,8 @@ test('T8b: a drag from the divider resizes the name column, clamped; a click on 
 test('T8b: off the divider a click still opens a group and a drag pans the whole table', async ($, on) => {
   const ui = await openTerminal($, on, 35)
   await pressRow(ui, 'skill') // a click at x 0: the group opens
-  await pressRow(ui, 'memory') // and a second block, under the memory file's row
-  expect(await tableBlocks(ui)).toHaveLength(2)
+  await pressRow(ui, 'memory') // and its file row, a line in the same block (T9)
+  expect(await tableBlocks(ui)).toHaveLength(1)
   expect(await drawnText(ui)).toContain('namesmith')
   for (const block of await linesKeys(ui)) await ui.resize({ columns: 35, rows: 40, in: block })
 
@@ -235,7 +240,7 @@ test('T8b: off the divider a click still opens a group and a drag pans the whole
 
 test('T8b: at 35 columns every table line, both heading lines too, can be panned into view', async ($, on) => {
   const ui = await openTerminal($, on, 35)
-  for (const group of ['skill', 'agent']) await pressRow(ui, group)
+  for (const group of ['skill', 'agent', 'memory']) await pressRow(ui, group) // memory: its file row pans too since T9
   for (const block of await linesKeys(ui)) await ui.resize({ columns: 35, rows: 40, in: block })
   const [head] = await tableBlocks(ui)
   await drag(ui, head!.key, 10, -500) // as far as the table goes (x 10: off the divider)
@@ -248,6 +253,7 @@ test('T8b: at 35 columns every table line, both heading lines too, can be panned
   expect(texts.some(text => text.startsWith(headings[0]!.slice(0, 20)))).toBe(true)
   expect(texts.some(text => text.startsWith('sum '))).toBe(true)
   expect(texts.some(text => text.includes('agent-9'))).toBe(true)
+  expect(texts.some(text => text.includes('My Rules'))).toBe(true) // the file row (its name fitted to the column)
   for (const block of blocks) {
     expect(block.props.column).toBe(block.props.maxColumn)
     for (const text of block.props.rows.map(row => row.text)) {

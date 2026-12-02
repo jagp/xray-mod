@@ -159,6 +159,9 @@ declare module 'claude-code' {
       // The one step whose rows the Turns tab shows in a viewport (T6), by
       // its turn and its position in the turn's steps; null for none.
       stepView: { turnId: string; position: number } | null
+      // The one memory file whose text the Window tab shows in a viewport
+      // (T9), by its path; null for none.
+      memoryView: string | null
       // Bumped by each pop-out (T7), so an open pop-out pane draws again
       // with the document just popped; the document itself is module memory.
       popout: number

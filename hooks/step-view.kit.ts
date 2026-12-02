@@ -135,3 +135,29 @@ export const readThenAnswer = async (kit: Awaited<ReturnType<typeof stepViewKit>
   await $.turn.complete({ turnId: 't1', answer: 'done', durationMs: 2_000, isAborted: false, reason: 'answer' })
   await settle()
 }
+
+// Shifts as a subagent's steps log them (register.tsx, the turn.step hook):
+// "subagent step N → N msgs, own window", one per step from `from`, no
+// measuring. The test's own turn.step hook answers each.
+export const agentSteps = async ($: Engine, from: number, count: number): Promise<void> => {
+  for (let index = from; index < from + count; index += 1) {
+    const stream = $.turn.step({ turnId: 'agent-turn', index, model: 'test-model', messageCount: index, agentId: 'agent-1' })
+    let next = await stream.next()
+    while (!next.done) next = await stream.next()
+  }
+}
+
+// A viewport's range ("1–6/12") from whichever drawing the surface has: the
+// Client keyed `key` (its props), or the fallback's title row, which starts
+// "▾ <title>".
+type Found = { text?: string; key?: string; props?: Record<string, unknown> }
+export const viewportRange = async (ui: { findAll: (query: { type: string }) => Promise<Found[]> }, key: string, title: string) => {
+  const client = (await ui.findAll({ type: 'Client' })).find(one => one.key === key)
+  if (client) {
+    const props = client.props?.props as { startLine: number; rows: unknown[]; total: number }
+    return `${props.startLine + 1}–${props.startLine + props.rows.length}/${props.total}`
+  }
+  const row = (await ui.findAll({ type: 'Text' })).map(one => one.text ?? '').find(text => text.startsWith(`▾ ${title}`))
+
+  return /\d+–\d+\/\d+/.exec(row ?? '')?.[0]
+}
