@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 built, not live-checked; T10–T13 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10–T13 next.
 
 ## Overview
 
@@ -448,6 +448,8 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   Not tested: the past window's plain rows (by reading, not a test).
   Not live-checked: the viewport and link on a real terminal and desktop;
   whether a click on a dim item row reads as clickable.
+  Accepted 2026-12-01 (owner: "finish it"): the three calls above stand,
+  and the branch merges; the live check is queued in Todoist.
 - [ ] **T10 · Skills** (M). Listing text (static); each invocation's body and
   outputs (active); SKILL.md path discovery best-effort. Picks up T8's
   title-bar link: a viewport whose document has a source file (a skill's
