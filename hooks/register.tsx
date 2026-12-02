@@ -1161,7 +1161,7 @@ export const register: Register = (on, options) => {
 
       return [
         { line: { ...line, press: row.key } },
-        { element: await memoryViewport(path, row.tokens) },
+        { element: await memoryViewport(path, row.static) },
         ...(e.surface === 'terminal'
           ? [{ element: (
               <Box key={`${row.key}/open`}>
