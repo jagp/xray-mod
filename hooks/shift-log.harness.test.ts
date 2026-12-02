@@ -3,7 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 
 import { isViewport } from './lines.kit'
 import { PANE } from './register'
-import { stepViewKit } from './step-view.kit'
+import { agentSteps, stepViewKit, viewportRange } from './step-view.kit'
 
 // T8c check, end to end through the engine's test kit: the Window tab's
 // shift log is a viewport of its own (key "shifts", six rows high) that the
@@ -14,33 +14,12 @@ import { stepViewKit } from './step-view.kit'
 
 type Engine = Parameters<TestBody>[0]
 
-// Shifts as a subagent's steps log them (register.tsx, the turn.step hook):
-// "subagent step N → N msgs, own window", one per step, no measuring.
-const agentSteps = async ($: Engine, from: number, count: number) => {
-  for (let index = from; index < from + count; index += 1) {
-    const stream = $.turn.step({ turnId: 'agent-turn', index, model: 'test-model', messageCount: index, agentId: 'agent-1' })
-    let next = await stream.next()
-    while (!next.done) next = await stream.next()
-  }
-}
-
 // The pane's tree, as ui.scroll would report it: any count works, since the
 // log's body is measured up from its bottom.
 const CONTENT_ROWS = 40
 
-// The log's range ("1–6/12"), from whichever drawing the surface has: the
-// Client's title, or the fallback's title row.
-const logRange = async (ui: { findAll: (query: { type: string }) => Promise<{ text?: string; props?: Record<string, unknown> }[]> }) => {
-  const clients = await ui.findAll({ type: 'Client' })
-  const client = clients.find(one => (one.props?.props as { title?: string } | undefined)?.title === 'shifts')
-  if (client) {
-    const props = client.props?.props as { startLine: number; rows: unknown[]; total: number }
-    return `${props.startLine + 1}–${props.startLine + props.rows.length}/${props.total}`
-  }
-  const title = (await ui.findAll({ type: 'Text' })).map(one => one.text ?? '').find(text => text.startsWith('▾ shifts'))
-
-  return /\d+–\d+\/\d+/.exec(title ?? '')?.[0]
-}
+// The log's range ("1–6/12"), from whichever drawing the surface has.
+const logRange = (ui: Parameters<typeof viewportRange>[0]) => viewportRange(ui, 'shifts', 'shifts')
 
 // The pane with `count` shifts logged, on `surface`, scrolled `offset` rows.
 const setUp = async ($: Engine, on: Parameters<TestBody>[1], count: number, surface: 'terminal' | 'mobile' = 'terminal', offset = 0) => {

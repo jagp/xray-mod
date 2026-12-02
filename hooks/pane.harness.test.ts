@@ -101,7 +101,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     // file selected, the owner's Checkpoint B call), on the terminal only:
     // remote surfaces open https: links alone.
     await pressRow(ui, 'memory')
-    await pressRow(ui, MEMORY_FILE_ROW)
+    await pressRow(ui, MEMORY_FILE_ROW) // no fs stub here: the text reads "Can't read it" (memory-view.harness.test.ts reads it)
     const links = await ui.findAll({ type: 'Link' })
     if (surface === 'terminal') {
       expect(links.map(link => link.props.href)).toEqual(['claudectl://open/C:/Users/me/My%20Rules/CLAUDE.md'])
