@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { autocompactText, clockTime, columnBadges, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
+import { layout } from './viewport-layout'
+import { autocompactText, clockTime, columnBadges, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 
 test('the active column is never labelled exact', () => {
   expect(columnBadges('exact')).toEqual({ static: 'exact', active: '≈ char÷4' })
@@ -61,4 +62,20 @@ test('the autocompact text fits the room the count button leaves, never cut mid-
   expect(autocompactText(undefined, 15)).toBe('autocompact off')
   expect(autocompactText(undefined, 14)).toBe('auto off')
   expect(autocompactText(undefined, 7)).toBe('')
+})
+
+test('a memory file as a document: its tail for a title, markdown for .md, a Windows file laid out clean', () => {
+  const document = memoryDocument('C:\\Users\\me\\.claude\\CLAUDE.md', '# Rules\r\n\tindented\r\nplain')
+  expect(document.title).toBe('…/.claude/CLAUDE.md')
+  expect(document.sections.map(section => section.mode)).toEqual(['markdown'])
+  // The layout drops each "\r" and widens each tab (viewport-layout.ts#layout).
+  const texts = layout(document, 40).rows.map(row => row.text)
+  expect(texts.some(text => text.includes('\r') || text.includes('\t'))).toBe(false)
+  expect(texts).toContain('  indented')
+  expect(memoryDocument('/x/notes.txt', 'a').sections[0]?.mode).toBe('text')
+})
+
+test('a memory file cut at the read limit ends with a note saying so', () => {
+  const document = memoryDocument('/x/CLAUDE.md', 'a', 256 * 1024)
+  expect(document.sections.at(-1)?.body).toBe('(cut at 256 KiB: open the file for the rest)')
 })

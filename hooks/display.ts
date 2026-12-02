@@ -30,6 +30,22 @@ export const shiftDocument = (shifts: readonly Shift[]): ViewDocument => ({
   ],
 })
 
+// A memory file (CLAUDE.md, a rules file) as a viewport document (T9):
+//   1. titled by the path's tail, as its table row names it (pathTail)
+//   2. one section, markdown for a .md file (headings bold, fences dim),
+//      plain text for anything else; a Windows line end (CR LF) and tabs
+//      are left to the layout, which turns both into plain rows
+//      (viewport-layout.ts#layout)
+//   3. a file longer than one read takes (register.tsx#MEMORY_READ_BYTES)
+//      ends with a dim note saying where it was cut
+export const memoryDocument = (path: string, text: string, cutAt?: number): ViewDocument => ({
+  title: pathTail(path), //                                                    1
+  sections: [
+    { mode: /\.md$/i.test(path) ? 'markdown' : 'text', body: text }, //       2
+    ...(cutAt === undefined ? [] : [{ mode: 'text' as const, body: `(cut at ${Math.round(cutAt / 1024)} KiB: open the file for the rest)` }]), // 3
+  ],
+})
+
 // Read the setting defensively: anything unexpected falls back to estimate,
 // the mode that costs nothing.
 export const toCountMode = (value: unknown): CountMode => (value === 'exact' ? 'exact' : 'estimate')
