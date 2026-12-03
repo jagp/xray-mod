@@ -19,15 +19,17 @@ const NAME = 'commit'
 const SKILL_ROW = `skill/${NAME}` // its press id: its table key (contributions.ts#childOf)
 const SKILL_FILE = 'C:\\Users\\me\\.claude\\skills\\commit\\SKILL.md'
 
-const BREAKDOWN = {
-  model: 'test-model', totalTokens: 53_000, rawMaxTokens: 200_000, percentage: 27,
+// The window, its Messages row `messages` tokens (a re-measure moves it,
+// and with it the scale on every active number).
+const breakdown = (messages: number) => ({
+  model: 'test-model', totalTokens: 3_000 + messages, rawMaxTokens: 200_000, percentage: 27,
   categories: [
     { name: 'System prompt', kind: 'used', color: 'x', tokens: 3_000 },
-    { name: 'Messages', kind: 'used', color: 'x', tokens: 50_000 },
+    { name: 'Messages', kind: 'used', color: 'x', tokens: messages },
   ],
   skills: { includedSkills: 1, totalSkills: 1, tokens: 40, skillFrontmatter: [{ name: NAME, source: 'userSettings', tokens: 40 }] },
   mcpTools: [], memoryFiles: [], agents: [],
-}
+})
 
 const row = (fields: Partial<SessionMessage> & Pick<SessionMessage, 'role'>): SessionMessage => ({ text: '', toolUses: [], ...fields })
 const LISTING = row({ role: 'user', text: '- commit: Create a git commit' })
@@ -40,15 +42,18 @@ const RUN = [
 
 // The engine beneath, /xrm run, the main pane mounted on `surface`, the
 // skill group opened. `transcript`: what session.messages() answers (null:
-// a denied read).
+// a denied read), and how often it was read; `window.messages`: the
+// Messages tokens the next measure counts.
 const setUp = async ($: Engine, on: On, surface: 'terminal' | 'mobile') => {
-  const transcript: { rows: SessionMessage[] | null } = { rows: [LISTING] }
+  const transcript: { rows: SessionMessage[] | null; reads: number } = { rows: [LISTING], reads: 0 }
+  const window = { messages: 50_000 }
   let now = 0
   on('command.register', () => ({ value: { command: 'xrm' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('clock.now', () => ({ value: (now += 1_000) }))
-  on('session.usage', () => ({ value: { context: { window: 200_000, tokens: 53_000, percent: 27, breakdown: BREAKDOWN } } as never }))
-  on('session.messages', () => ({ value: transcript.rows ?? { deny: 'compacted' } }) as never)
+  on('session.usage', () => ({ value: { context: { window: 200_000, tokens: 53_000, percent: 27, breakdown: breakdown(window.messages) } } as never }))
+  on('session.measure', (_, e) => e as never)
+  on('session.messages', () => ((transcript.reads += 1), { value: transcript.rows ?? { deny: 'compacted' } }) as never)
   on('skill.prompt', (_, e) => ({ text: e.text }))
   await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
   await settle()
@@ -58,7 +63,7 @@ const setUp = async ($: Engine, on: On, surface: 'terminal' | 'mobile') => {
   })
   await pressRow(ui, 'skill')
 
-  return { ui, transcript }
+  return { ui, transcript, window }
 }
 
 // Everything drawn, the viewports' Client props too (a terminal draws the
@@ -102,5 +107,38 @@ test('T10 a transcript that cannot be read says so in the viewport', async ($, o
   transcript.rows = null
   await pressRow(ui, SKILL_ROW)
   expect(await everything(ui)).toContain("Can't read the transcript.")
+  await ui.unmount()
+})
+
+// The run arriving while the viewport is open, its rows stored one by one
+// as the transcript stores them (each passes the plugin's session.append
+// hook, so the skill's tally grows), then a re-measure that moves Messages.
+test("T10 an open skill's viewport shows a new run as it lands, and a re-measure alone reads nothing", async ($, on) => {
+  const { ui, transcript, window } = await setUp($, on, 'terminal')
+  await pressRow(ui, SKILL_ROW)
+  let uuid = 0
+  const store = async (message: Record<string, unknown>, door: string, origin: Record<string, unknown>, read: SessionMessage) => {
+    await $.session.append({ uuid: `row-${(uuid += 1)}`, door, origin, message } as Parameters<typeof $.session.append>[0])
+    transcript.rows = [...(transcript.rows ?? []), read]
+    await settle()
+  }
+  await store({ type: 'assistant', role: 'assistant', content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: NAME, args: '-m fix' } }] }, 'response', { kind: 'model', model: 'm' }, RUN[0]!)
+  await store({ type: 'user', role: 'user', content: [{ type: 'tool_result', tool_use_id: 's1', content: 'Launching skill: commit' }] }, 'tool-result', { kind: 'tool', tool: 'Skill' }, RUN[1]!)
+  await store({ type: 'user', role: 'user', isMeta: true, content: [{ type: 'text', text: 'Stage the files, then write the message.' }] }, 'tool-message', { kind: 'tool', tool: 'Skill' }, RUN[2]!)
+  expect(await everything(ui)).toContain('Stage the files, then write the message.') // no reopen
+
+  // Messages below what the tally counts: every active number is scaled
+  // down to fit (contributions.ts#reconcile), by a factor each measure
+  // moves. The skill's own chars don't, so its text isn't read again.
+  const remeasure = async (messages: number) => {
+    window.messages = messages
+    await $.session.measure({ changed: ['context'] } as never)
+    await settle()
+    await ui.drawn()
+  }
+  await remeasure(20)
+  const before = transcript.reads
+  await remeasure(10)
+  expect(transcript.reads).toBe(before)
   await ui.unmount()
 })
