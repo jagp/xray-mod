@@ -1172,11 +1172,15 @@ export const register: Register = (on, options) => {
       await update($, viewports, all => ({ ...all, [ITEM_KEY]: INITIAL }))
       await update($, itemView, () => (openItem === key ? null : key))
     }
-    // The open item's viewport, its text read (readItem) only when its row's
-    // numbers change (a file counted anew, a skill run again), or the width
-    // does (viewport-host.ts).
+    // The open item's viewport, its text read (readItem) only when what it
+    // shows can have changed, or the width does (viewport-host.ts):
+    //   - its static count (a memory file counted anew)
+    //   - its raw tally chars (a skill run again: its call, result and body
+    //     land in the tally as they are stored). Not the row's active
+    //     number: that is scaled to Messages, which moves every measure
     const itemViewport = async (row: ViewRow) => {
-      const entry = await laidOut(ITEM_KEY, `${row.key}/${row.static}/${row.active}/${row.calls}`, columns, ITEM_HEIGHT, () => readItem($, row))
+      const chars = tally[`${row.groupKey}:${row.label}`]?.chars ?? 0
+      const entry = await laidOut(ITEM_KEY, `${row.key}/${row.static}/${chars}`, columns, ITEM_HEIGHT, () => readItem($, row))
       const state = (await read($, viewports))[ITEM_KEY] ?? INITIAL
 
       return drawViewport($, elements, e.surface, ITEM_KEY, sliceProps(entry, state), columns)
