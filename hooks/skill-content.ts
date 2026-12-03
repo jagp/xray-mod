@@ -71,7 +71,8 @@ export const listingLine = (rows: readonly SessionMessage[], name: string): stri
 //   2. its listing line, when the transcript keeps one
 //   3. each run, numbered from the first: its args (if any), its result,
 //      its body (markdown, as the model read it)
-//   4. no run: one line saying so (a skill can sit in the listing unrun)
+//   4. no Skill-tool run: one line saying so (a skill can sit in the listing
+//      unrun; a typed `/name` runs it with no Skill call, so isn't counted)
 export const skillDocument = (name: string, rows: readonly SessionMessage[]): ViewDocument => {
   const listing = listingLine(rows, name)
   const runs = skillRuns(rows, name)
@@ -83,7 +84,7 @@ export const skillDocument = (name: string, rows: readonly SessionMessage[]): Vi
       { heading: `run ${index + 1} · body`, mode: 'markdown', body: run.body ?? '(not found: no row followed the call)' },
     ]),
   ]
-  if (runs.length === 0) sections.push({ mode: 'text', body: 'Not run in this transcript.' }) // 4
+  if (runs.length === 0) sections.push({ mode: 'text', body: 'No run by the Skill tool in this transcript.' }) // 4
 
   return { title: name, sections } //                                                       1
 }

@@ -54,5 +54,5 @@ test("the document: its listing, then each run's args, result and body, numbered
     ['run 1 · body', 'markdown'],
   ])
   // Never run: the listing, and a line saying so.
-  expect(skillDocument('plan', [LISTING]).sections.map(one => one.body)).toEqual(['plan: Break work into tasks', 'Not run in this transcript.'])
+  expect(skillDocument('plan', [LISTING]).sections.map(one => one.body)).toEqual(['plan: Break work into tasks', 'No run by the Skill tool in this transcript.'])
 })

@@ -76,7 +76,7 @@ for (const surface of ['terminal', 'mobile'] as const) {
     await pressRow(ui, SKILL_ROW)
     let drawn = await everything(ui)
     expect(drawn).toContain('commit: Create a git commit')
-    expect(drawn).toContain('Not run in this transcript.')
+    expect(drawn).toContain('No run by the Skill tool in this transcript.')
     expect(await links(ui)).toEqual([])
 
     // The model runs it: the engine expands it (naming its file) and the
@@ -91,7 +91,7 @@ for (const surface of ['terminal', 'mobile'] as const) {
     expect(await links(ui)).toEqual(surface === 'terminal' ? ['claudectl://open/C:/Users/me/.claude/skills/commit/SKILL.md'] : [])
 
     await pressRow(ui, SKILL_ROW)
-    expect(await everything(ui)).not.toContain('Not run')
+    expect(await everything(ui)).not.toContain('No run by')
     expect(await links(ui)).toEqual([])
     await ui.unmount()
   })
