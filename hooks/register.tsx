@@ -46,6 +46,10 @@ const scrub = atom({ plugin: 'xray-mod', key: 'scrub' } as const, null)
 const stepView = atom({ plugin: 'xray-mod', key: 'stepView' } as const, null)
 // The memory file whose text the Window tab shows in a viewport, or null (T9).
 const memoryView = atom({ plugin: 'xray-mod', key: 'memoryView' } as const, null)
+// Where each skill invoked this session was loaded from, by name (T10): the
+// file a skill's viewport links to. Filled by the skill.prompt observer, the
+// only place the engine names a skill's file; a skill never invoked has none.
+const skillFiles = atom({ plugin: 'xray-mod', key: 'skillFiles' } as const, {})
 // Each pop-out's sequence number (T7): the pop-out pane reads it to redraw.
 const popout = atom({ plugin: 'xray-mod', key: 'popout' } as const, 0)
 // How far the Turns tab's lines are panned sideways (lines.tsx): one column
@@ -910,6 +914,19 @@ export const register: Register = (on, options) => {
 
     return ran
   }).catch(($, e, next) => next(e)) // an observer never blocks a tool
+
+  // A skill expanded for the model (`/name`, the Skill tool, a subagent's
+  // preload): note where its file is, so its viewport can link to it (T10).
+  //   1. let the engine (and any plugin beneath) compute the text untouched
+  //   2. a skill with a file on this machine: remember the path by name
+  //      (no file: a built-in, an MCP server's; nothing to link)
+  on('skill.prompt', async ($, e, next) => {
+    const prompt = await next(e) //                                                       1
+    const path = e.path
+    if (path) await quietly(() => update($, skillFiles, all => (all[e.skill] === path ? all : { ...all, [e.skill]: path }))) // 2
+
+    return prompt
+  }).catch(($, e, next) => next(e)) // an observer never changes a skill's text
 
   // --- T5a turn ledger (ledger.ts): main-loop turns only ---------------------
   // A turn opens an entry; its steps and its end fill it in.
