@@ -7,7 +7,7 @@ import { agentSteps, viewportRange } from './step-view.kit'
 
 // T9 check, end to end through the engine's test kit: on the Window tab a
 // memory file's table row opens the file's text in a viewport beneath it
-// (key "memory", twelve rows high), read through $.fs; on the terminal a
+// (key "item", twelve rows high), read through $.fs; on the terminal a
 // row under the viewport links to the file itself. The wheel over the
 // viewport's body scrolls it, and the shift log keeps its own rows.
 
@@ -112,7 +112,7 @@ const setUp = async ($: Engine, on: On, surface: Surface, { isReadable = true, t
 }
 
 // The memory viewport's range ("1–12/30"), from whichever drawing the surface has.
-const memoryRange = (ui: Parameters<typeof viewportRange>[0]) => viewportRange(ui, 'memory', '…/My Rules/CLAUDE.md')
+const memoryRange = (ui: Parameters<typeof viewportRange>[0]) => viewportRange(ui, 'item', '…/My Rules/CLAUDE.md')
 
 for (const surface of ['terminal', 'desktop', 'mobile'] as const) {
   test(`T9 on ${surface}: a memory file's row opens its text beneath it, and closes it again`, async ($, on) => {

@@ -12,6 +12,7 @@ import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
 import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
+import { skillDocument } from './skill-content'
 import { documentText, layout, rowText, withinBudget } from './viewport-layout'
 import type { LineRow, ViewDocument } from './viewport-layout'
 import { clampColumn, INITIAL, isOverViewport, titleBar } from './viewport-model'
@@ -44,8 +45,10 @@ const windows = atom({ plugin: 'xray-mod', key: 'windows' } as const, [], { shap
 const scrub = atom({ plugin: 'xray-mod', key: 'scrub' } as const, null)
 // The step whose rows the Turns tab shows in a viewport, or null (T6).
 const stepView = atom({ plugin: 'xray-mod', key: 'stepView' } as const, null)
-// The memory file whose text the Window tab shows in a viewport, or null (T9).
-const memoryView = atom({ plugin: 'xray-mod', key: 'memoryView' } as const, null)
+// The table item whose text the Window tab shows in a viewport, by its row
+// key (`memory/<path>` T9, `skill/<name>` T10), or null. T9 kept a memory
+// file's path under `memoryView`; that stored value is left unread.
+const itemView = atom({ plugin: 'xray-mod', key: 'itemView' } as const, null)
 // Where each skill invoked this session was loaded from, by name (T10): the
 // file a skill's viewport links to. Filled by the skill.prompt observer, the
 // only place the engine names a skill's file; a skill never invoked has none.
@@ -391,19 +394,22 @@ const PANE_HEAD_ROWS = 4
 // as the pane draws (undefined: none open): the wheel routing's input.
 let stepBodyTop: number | undefined
 
-// --- The Window tab's memory-file viewport (T9) -----------------------------
-// One viewport, under the memory file's table row it opens from, over that
-// file's text. The text lives in the viewport cache (viewport-host.ts),
-// module memory, never in an atom: a file can be long.
-const MEMORY_KEY = 'memory'
-const MEMORY_HEIGHT = 12
+// --- The Window tab's item viewport (T9 memory files, T10 skills) -----------
+// One viewport, under the table item row it opens from, over that item's
+// text: a memory file's, read from disk; a skill's runs, read from the
+// transcript. The text lives in the viewport cache (viewport-host.ts),
+// module memory, never in an atom: it can be long.
+const ITEM_KEY = 'item'
+const ITEM_HEIGHT = 12
+// The table groups whose items open a viewport (contributions.ts LABELS keys).
+const OPENS = new Set(['memory', 'skill'])
 // The most of a memory file one read takes; a longer file shows this much
 // and a note (display.ts#memoryDocument). Memory files run a few KiB.
 const MEMORY_READ_BYTES = 256 * 1024
-// The main pane's tree row where the open memory viewport's body starts,
-// set as the pane draws (undefined: none drawn): the wheel routing's input,
-// as stepBodyTop is the Turns tab's.
-let memoryBodyTop: number | undefined
+// The main pane's tree row where the open item viewport's body starts, set
+// as the pane draws (undefined: none drawn): the wheel routing's input, as
+// stepBodyTop is the Turns tab's.
+let itemBodyTop: number | undefined
 
 // A memory file's text as a document:
 //   1. its size, to know whether one read takes all of it
@@ -419,6 +425,25 @@ const readMemory = async ($: EngineInterface, path: string): Promise<ViewDocumen
     return noteDocument(pathTail(path), "Can't read it: moved, deleted or refused since it was counted.") // 3
   }
 }
+
+// A skill's runs as a document (skill-content.ts#skillDocument):
+//   1. every row the main transcript keeps (since its last compaction)
+//   2. a read denied or failing: a note
+const readSkill = async ($: EngineInterface, name: string): Promise<ViewDocument> => {
+  const gone = noteDocument(name, "Can't read the transcript.")
+  try {
+    const rows = await $.session.messages() //                                   1
+
+    return Array.isArray(rows) ? skillDocument(name, rows) : gone //             2
+  } catch {
+    return gone
+  }
+}
+
+// An openable item row's document, by its group: a memory file's text (its
+// path is the row's source), else a skill's runs (its name is the label).
+const readItem = ($: EngineInterface, row: ViewRow): Promise<ViewDocument> =>
+  row.groupKey === 'memory' && row.source ? readMemory($, row.source) : readSkill($, row.label)
 
 // Where a step ends:
 //   - the next step's start anchor
@@ -1048,9 +1073,9 @@ export const register: Register = (on, options) => {
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     const isTurns = (await read($, tab)) === 'turns'
     if (isTurns) return (await wheelScrollsViewport($, e, STEP_KEY, async () => stepBodyTop)) ? {} : next(e)
-    // The Window tab has two: the open memory file's (its body top as
-    // drawn), then the shift log's, found from the tree's bottom.
-    if (await wheelScrollsViewport($, e, MEMORY_KEY, async () => memoryBodyTop)) return {}
+    // The Window tab has two: the open item's (its body top as drawn), then
+    // the shift log's, found from the tree's bottom.
+    if (await wheelScrollsViewport($, e, ITEM_KEY, async () => itemBodyTop)) return {}
     const shiftBodyTop = async () => (shiftRowsBelow === undefined ? undefined : e.contentRows - shiftRowsBelow - bodyRows(SHIFT_KEY))
 
     return (await wheelScrollsViewport($, e, SHIFT_KEY, shiftBodyTop)) ? {} : next(e)
@@ -1091,11 +1116,12 @@ export const register: Register = (on, options) => {
   //          open list, are pressable (a click on the line, or the
   //          fallback's Button); either flips the group's open state in the
   //          `expanded` atom, and that write redraws the pane
-  //        - items show under an open group; in the live window one with a
-  //          source file (memory) is pressable too, and opens the file's text
-  //          in a viewport beneath it (T9: `memoryView`, readMemory), with a
-  //          link under that which opens the file itself (terminal only;
-  //          display.ts#resolveHref, per jumpTarget); the sum line closes the table
+  //        - items show under an open group; in the live window a memory
+  //          file's or a skill's is pressable too, and opens its text in a
+  //          viewport beneath it (`itemView`, readItem: T9 the file, T10 the
+  //          skill's runs), with a link under that which opens its file
+  //          itself when there is one (terminal only; display.ts#resolveHref,
+  //          per jumpTarget); the sum line closes the table
   //   4. deferred rows: counted, but outside the window; the table's last lines
   //   5. the shift log, newest first
   //   Turns tab:
@@ -1134,36 +1160,41 @@ export const register: Register = (on, options) => {
     const scrubTo = (turnId: string | null) => update($, scrub, () => turnId)
     const toggle = (key: string) => update($, expanded, all => ({ ...all, [key]: !all[key] }))
 
-    // A memory file's row opens (or closes) its text in a viewport beneath
-    // it (T9); one file at a time, kept in the `memoryView` atom. As a step
-    // does (pickStep), a pick puts the viewport's scroll and collapse back to
-    // the start and drops the cached text, so a reopened file reads afresh.
-    const openMemory = await read($, memoryView)
-    const pickMemory = async (path: string) => {
-      forgetViewport(MEMORY_KEY)
-      await update($, viewports, all => ({ ...all, [MEMORY_KEY]: INITIAL }))
-      await update($, memoryView, () => (openMemory === path ? null : path))
+    // An item's row (a memory file, a skill) opens (or closes) its text in a
+    // viewport beneath it; one item at a time, kept in the `itemView` atom by
+    // the row's key. As a step does (pickStep), a pick puts the viewport's
+    // scroll and collapse back to the start and drops the cached text, so a
+    // reopened item reads afresh.
+    const openItem = await read($, itemView)
+    const files = await read($, skillFiles)
+    const pickItem = async (key: string) => {
+      forgetViewport(ITEM_KEY)
+      await update($, viewports, all => ({ ...all, [ITEM_KEY]: INITIAL }))
+      await update($, itemView, () => (openItem === key ? null : key))
     }
-    // The open file's viewport, its text read (readMemory) only when the
-    // file or its counted size changes, or the width does (viewport-host.ts).
-    const memoryViewport = async (path: string, tokens: number) => {
-      const entry = await laidOut(MEMORY_KEY, `${path}/${tokens}`, columns, MEMORY_HEIGHT, () => readMemory($, path))
-      const state = (await read($, viewports))[MEMORY_KEY] ?? INITIAL
+    // The open item's viewport, its text read (readItem) only when its row's
+    // numbers change (a file counted anew, a skill run again), or the width
+    // does (viewport-host.ts).
+    const itemViewport = async (row: ViewRow) => {
+      const entry = await laidOut(ITEM_KEY, `${row.key}/${row.static}/${row.active}/${row.calls}`, columns, ITEM_HEIGHT, () => readItem($, row))
+      const state = (await read($, viewports))[ITEM_KEY] ?? INITIAL
 
-      return drawViewport($, elements, e.surface, MEMORY_KEY, sliceProps(entry, state), columns)
+      return drawViewport($, elements, e.surface, ITEM_KEY, sliceProps(entry, state), columns)
     }
 
     // One table row as items (drawBlocks draws them):
     //   1. a group with items, or a closing row: a line whose press flips
     //      the group (its id is the row's key, the fallback Button's key)
-    //   2. a memory file in the live window: a line (it pans with the
-    //      table) whose press opens the file's text beneath it; open, the
-    //      viewport follows, then on the terminal a row with a Link that
-    //      opens the file itself. That Link is a row of its own, outside
-    //      any Client: whether a Link inside a Client that holds the pointer
-    //      still opens is unknown (LIVE-ONLY). The remote surfaces open
-    //      https: alone, so there is no Link there. A past window shows the
-    //      row plain: the file now may not be the file then
+    //   2. a memory file or a skill in the live window: a line (it pans with
+    //      the table) whose press opens its text beneath it; open, the
+    //      viewport follows, then on the terminal, when the item has a file
+    //      (a memory file's path; a skill's SKILL.md once it has run:
+    //      `skillFiles`), a row with a Link that opens it. That Link is a
+    //      row of its own, outside any Client: whether a Link inside a
+    //      Client that holds the pointer still opens is unknown (LIVE-ONLY),
+    //      so it stays out of the viewport's title bar. The remote surfaces
+    //      open https: alone, so there is no Link there. A past window shows
+    //      the row plain: the item now may not be the item then
     //   3. any other: a plain line, an item dim
     const rowItems = async (row: ViewRow): Promise<PaneItem[]> => {
       if (row.hasChildren || row.kind === 'close') { //                                 1
@@ -1171,19 +1202,20 @@ export const register: Register = (on, options) => {
         return [{ line: { text: formatRow(row, fmt, width), press: row.key } }]
       }
       const line: LineSpec = { text: formatRow(row, fmt, width), ...(row.kind === 'item' ? { dim: true as const } : {}) }
-      if (!row.source || past) return [{ line }] //                                     3
-      const path = row.source //                                                       2
-      linePresses.set(row.key, () => pickMemory(path))
-      if (openMemory !== path) return [{ line: { ...line, press: row.key } }]
+      const isOpenable = row.kind === 'item' && OPENS.has(row.groupKey) && (row.groupKey !== 'memory' || row.source !== undefined)
+      if (!isOpenable || past) return [{ line }] //                                     3
+      linePresses.set(row.key, () => pickItem(row.key)) //                              2
+      if (openItem !== row.key) return [{ line: { ...line, press: row.key } }]
+      const file = row.groupKey === 'memory' ? row.source : files[row.label]
 
       return [
         { line: { ...line, press: row.key } },
-        { element: await memoryViewport(path, row.static) },
-        ...(e.surface === 'terminal'
+        { element: await itemViewport(row) },
+        ...(file && e.surface === 'terminal'
           ? [{ element: (
               <Box key={`${row.key}/open`}>
                 <Text dimColor>  open the file: </Text>
-                <Link href={resolveHref(path, undefined, jumpTarget)} label={pathTail(path)} />
+                <Link href={resolveHref(file, undefined, jumpTarget)} label={pathTail(file)} />
               </Box>
             ) }]
           : []),
@@ -1249,7 +1281,7 @@ export const register: Register = (on, options) => {
     //      (table-view.ts#deferredLine); the fallback cuts them to the pane
     //   4. the pan, clamped to how far the longest line overhangs the pane
     const tableItems: PaneItem[] = []
-    memoryBodyTop = undefined
+    itemBodyTop = undefined
     if (view === 'window') {
       const [title = '', badgeLine = ''] = headerLines('tokens', badges, width) //        1
       tableItems.push({ line: { text: isTablePannable ? markDivider(title, width) : title, bold: true } })
@@ -1257,12 +1289,12 @@ export const register: Register = (on, options) => {
       linePresses.clear() //                                                              2
       for (const row of rows) {
         const items = await rowItems(row)
-        // The open memory file's row brings more than its line: the
+        // The open item's row brings more than its line: the
         // viewport is its second item. Where the viewport's body starts in
         // the pane's tree, for the wheel: the pane's head, the scrub bar's
         // one row (a live window has no label row under it), the items
         // above the viewport, its title row.
-        if (items.length > 1) memoryBodyTop = PANE_HEAD_ROWS + (history.length > 0 ? 1 : 0) + tableItems.length + 1 + 1
+        if (items.length > 1) itemBodyTop = PANE_HEAD_ROWS + (history.length > 0 ? 1 : 0) + tableItems.length + 1 + 1
         tableItems.push(...items)
       }
       const sum = sumLine(table, fmt)
