@@ -1067,7 +1067,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   // The main pane's wheel: on the Turns tab the open step viewport (its body
-  // top as drawn), on the Window tab the open memory file's, then the shift
+  // top as drawn), on the Window tab the open item's (a memory file, a skill), then the shift
   // log (its body the tree's last rows, above any fallback buttons:
   // ui.scroll's contentRows).
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
