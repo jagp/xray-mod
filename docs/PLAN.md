@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10–T13 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 done on feature/skill-viewport (awaiting the owner); T11–T13 next.
 
 ## Overview
 
@@ -454,6 +454,39 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   outputs (active); SKILL.md path discovery best-effort. Picks up T8's
   title-bar link: a viewport whose document has a source file (a skill's
   SKILL.md) links to it through `resolveHref`.
+  Done (feature/skill-viewport): in the live window a skill's item row
+  (listed, run, or both) opens a viewport beneath it, as a memory file's
+  does: the two now share one item viewport (key `item`, 12 rows; one item
+  at a time by its row key, the `itemView` atom, which replaces
+  `memoryView`; `register.tsx#readItem`). A skill's document
+  (`skill-content.ts#skillDocument`, read from `$.session.messages()`):
+  its listing line, then each run of the Skill tool numbered, with its
+  args, its result and the body it loaded (paired to its call by position
+  after it, as attribution.ts joins them); never run, a line saying so; a
+  denied read, "Can't read the transcript." The text is laid out again
+  when the row's numbers change (a new run). A `skill.prompt` observer
+  stores each run skill's file by name (`skillFiles`, paths only), and on
+  the terminal a row under the viewport links to that SKILL.md.
+  Calls made for the owner:
+  - The link is not in the viewport's title bar: the title bar is drawn
+    inside the viewport's Client, where whether a Link opens is the open
+    LIVE-ONLY question. It is the T9 row under the viewport instead
+    (`open the file:`), the same for both kinds of item.
+  - A skill's file is known only once the skill has run in this session:
+    `skill.prompt` is the only event that names it (a plugin's
+    `provides` carries no folder). A listed skill never run has no link.
+  - The listing line is best-effort: the newest user row with a line
+    `- <name>: …`; none found, no listing section.
+  - A skill the person ran by typing `/name` has no Skill call, so its
+    body doesn't show as a run.
+  - An open memory file closes once on upgrade (`memoryView` is left
+    unread).
+  Not tested: a past window's skill rows drawing plain (by reading).
+  Not live-checked: that the breakdown's skill name, the Skill tool's
+  `skill` argument and `skill.prompt`'s `skill` agree (a plugin's skill
+  as `plugin:skill` in all three?); that the skill listing and a skill's
+  body come back from `$.session.messages()` as user rows in the forms
+  assumed; the link on a real terminal.
 - [ ] **T11 · MCP / tools** (S–M). Schema (check whether `$.tool.list()`
   carries it); each call's input and result.
 - [ ] **T12 · Messages** (M). Live transcript viewport, auto-follow.
