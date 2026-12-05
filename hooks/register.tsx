@@ -21,7 +21,7 @@ import type { ToolGroup } from './tool-content'
 import { documentText, layout, rowText, withinBudget } from './viewport-layout'
 import type { LineRow, ViewDocument } from './viewport-layout'
 import { clampColumn, FOLLOWING, INITIAL, isOverViewport, titleBar } from './viewport-model'
-import { FALLBACK_LINE_COST, LINE_COST, maxColumnOf, withinLinesBudget } from './lines-model'
+import { maxColumnOf, withinLinesBudget } from './lines-model'
 import type { LineSpec, LinesIntent } from './lines-model'
 import { captureWindow, recordWindow, scrubbed, scrubLabel, sealWindows, stepScrub, windowTable } from './window-history'
 import type { Intent, ViewportProps, ViewportState } from './viewport-model'
@@ -254,11 +254,11 @@ type PaneItem = { line: LineSpec } | { element: JSX.Element }
 //   2. else the items up to the last line that fits (an element among them
 //      stays), then the line counting the rest; whatever follows, elements
 //      too, is left out with them
-// `lineCost`: what a line weighs as it will draw (a row in a lines Client, or
-// a Button or Text of its own in the fallback).
-const budgeted = (items: readonly PaneItem[], lineCost: number): readonly PaneItem[] => {
+// `isClient`: the lines draw as rows of a lines Client, else each as a Button
+// or Text of its own (the fallback): what a line weighs depends on it.
+const budgeted = (items: readonly PaneItem[], isClient: boolean): readonly PaneItem[] => {
   const lines = linesOf(items)
-  const kept = withinLinesBudget(lines, undefined, lineCost)
+  const kept = withinLinesBudget(lines, undefined, isClient)
   if (kept.length === lines.length) return items //                               1
   const fitting = kept.length - 1 // the last kept line is the count
   const out: PaneItem[] = []
@@ -286,8 +286,7 @@ const drawBlocks = (elements: Elements, surface: Surface, prefix: string, items:
     if (block.length > 0) drawn.push(...drawLines(elements, surface, `${prefix}${drawn.length}`, block, pan, columns))
     block = []
   }
-  const lineCost = drawsClientHere(elements, surface, `${prefix}0`) ? LINE_COST : FALLBACK_LINE_COST
-  for (const item of budgeted(items, lineCost)) {
+  for (const item of budgeted(items, drawsClientHere(elements, surface, `${prefix}0`))) {
     if ('line' in item) block.push(item.line) //                                    1
     else (closeBlock(), drawn.push(item.element)) //                                2
   }

@@ -126,5 +126,5 @@ test('the reveal box sits under the row, else above it, wrapped to its inner wid
 test("in a lines Client a line's reveal counts toward the budget; in the fallback it isn't drawn and doesn't (T17)", () => {
   const lines = Array.from({ length: 10 }, () => ({ text: 'row', reveal: 'x'.repeat(100) }))
   expect(withinLinesBudget(lines, (3 + LINE_COST) * 10)).toHaveLength(3 + 1) // reveals count: 3 of 151 fit 510, then the count
-  expect(withinLinesBudget(lines, (3 + 180) * 10, 180)).toEqual(lines) //     the fallback: they don't
+  expect(withinLinesBudget(lines, (3 + 180) * 10, false)).toEqual(lines) //   the fallback: they don't
 })

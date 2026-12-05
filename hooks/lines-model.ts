@@ -116,11 +116,11 @@ export const FALLBACK_LINE_COST = 180
 // The lines that fit the budget, in order, then (when some didn't) a dim line
 // counting the rest. Lines past the first that doesn't fit are all left out,
 // so what shows is the top of the tab, unbroken.
-// `lineCost`: LINE_COST where a lines Client draws the lines, whose props
-// carry each line's `reveal` too (T17), so that counts; FALLBACK_LINE_COST
-// where each line is a Button or Text, which draws no reveal.
-export const withinLinesBudget = (lines: readonly LineSpec[], budget = LINES_BUDGET, lineCost = LINE_COST): LineSpec[] => {
-  const isClient = lineCost === LINE_COST
+// `isClient`: a lines Client draws the lines (each costs LINE_COST, and its
+// `reveal` rides in the props too: T17); else each line is a Button or Text
+// (FALLBACK_LINE_COST), which draws no reveal.
+export const withinLinesBudget = (lines: readonly LineSpec[], budget = LINES_BUDGET, isClient = true): LineSpec[] => {
+  const lineCost = isClient ? LINE_COST : FALLBACK_LINE_COST
   let spent = 0
   const cost = (line: LineSpec) => line.text.length + (line.press?.length ?? 0) + (isClient ? line.reveal?.length ?? 0 : 0) + lineCost
   const fits = lines.findIndex(line => (spent += cost(line)) > budget)
