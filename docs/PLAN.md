@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 done on feature/mcp-tools-viewport (awaiting the owner); T12–T13 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 done on feature/mcp-tools-viewport; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
 
 ## Overview
 
