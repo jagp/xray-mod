@@ -697,7 +697,25 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   the budget off). Not tested: a build superseded by another id not
   caching. Not live-checked: the wall time of a 4096-row read in a long
   session (OWNER-CHECKS #5); how a real terminal shows a refused tree.
-- [ ] **T15 · Shipping prep** (S). README, `marketplace.json`.
+- [x] **T15 · Shipping prep** (S). README, `marketplace.json`.
+  Done on feature/shipping-prep: `README.md` (what it is, install lines
+  for the terminal, a shell and the desktop app, the three tabs, the
+  commands and the settings); `.claude-plugin/marketplace.json` beside
+  `plugin.json`, its one entry the repository's root, so the repository is
+  its own marketplace (`/plugin install xray-mod --marketplace
+  jagp/xray-mod`); `author` in `plugin.json`, a name only (it cleared the
+  missing-author warning). The repository is public, so the test fixtures'
+  and the reviewer brief's paths no longer carry the owner's user folder.
+  Secret scan (plugin-authoring's): no known key or token format in 730
+  files; six `.trunk/` links not followed (untracked).
+  Calls made for the owner:
+  - No LICENSE: which license is the owner's (QUESTIONS #2); validate warns
+    the plugin directory requires one.
+  - The version stays 0.1.0; "we'll mark it 0.9.x" is the owner's step
+    (QUESTIONS #4).
+  - Not registered in the owner's central marketplace (marketplace-register):
+    the stop line was "ready to be added".
+  - `/xray-mod-viewport-demo` (the T1 spike) still registers (QUESTIONS #3).
 - [ ] **T16 · Footer pill `⋐∿⋑`** (S). Replace the `◧` opener with the lens
   barrel `⋐∿⋑ 71%`; the wave inverts (`∿` ↔ `∽`) while a measurement runs and
   holds still when settled. Check the glyphs render in a real terminal.
