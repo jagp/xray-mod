@@ -14,6 +14,8 @@ import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProp
 import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
 import { skillDocument } from './skill-content'
 import { MESSAGES_READ, messagesDocument } from './messages-content'
+import { AGENT_ROWS, AGENTS_SHOWN, agentDocument, definitionPaths } from './agent-content'
+import type { AgentRead } from './agent-content'
 import { rowCalls, rowTools, toolDocument, wireNames } from './tool-content'
 import type { ToolGroup } from './tool-content'
 import { documentText, layout, rowText, withinBudget } from './viewport-layout'
@@ -423,7 +425,7 @@ const readMessages = async ($: EngineInterface): Promise<ViewDocument> => {
   }
 }
 
-// --- The Window tab's item viewport (T9 memory, T10 skills, T11 tools) -------
+// --- The Window tab's item viewport (T9 memory, T10 skills, T11 tools, T13 agents)
 // One viewport, under the table item row it opens from, over that item's
 // text: a memory file's, read from disk; a skill's runs, or an MCP server's
 // or a built-in tool's calls, read from the transcript. The text lives in the viewport cache (viewport-host.ts),
@@ -431,7 +433,7 @@ const readMessages = async ($: EngineInterface): Promise<ViewDocument> => {
 const ITEM_KEY = 'item'
 const ITEM_HEIGHT = 12
 // The table groups whose items open a viewport (contributions.ts LABELS keys).
-const OPENS = new Set(['memory', 'skill', 'mcp', 'tool'])
+const OPENS = new Set(['memory', 'skill', 'mcp', 'tool', 'agent'])
 // The most of a memory file one read takes; a longer file shows this much
 // and a note (display.ts#memoryDocument). Memory files run a few KiB.
 const MEMORY_READ_BYTES = 256 * 1024
@@ -443,6 +445,9 @@ let itemBodyTop: number | undefined
 // descriptions don't change in a session, and a list runs every plugin's
 // tool.list hooks. Dropped with the viewport's text when a row is picked.
 let itemToolList: ToolInfo[] | undefined
+// The open agent row's definition file (readDefinition), read once per open;
+// null: looked for, none found. Dropped with the tool list on a pick.
+let itemDefinition: { path: string; text: string } | null | undefined
 
 // A memory file's text as a document:
 //   1. its size, to know whether one read takes all of it
@@ -494,12 +499,50 @@ const readTools = ($: EngineInterface, row: ViewRow, names: ReadonlySet<string>)
     return toolDocument(row.label, group, rowCalls(rows, group, names), rowTools(listed, group, names))
   })
 
+// An agent type's row as a document (agent-content.ts#agentDocument):
+//   1. the session's agents of that type, newest first (a refused list: none)
+//   2. the newest AGENTS_SHOWN's own conversations, AGENT_ROWS rows each
+//      (a read denied or failing: that agent's "can't read")
+//   3. its definition file, best-effort (readDefinition), read once per
+//      open (`itemDefinition`): it doesn't change while the row is open
+const readAgents = async ($: EngineInterface, type: string, source: string | undefined): Promise<ViewDocument> => {
+  const listed = await $.agent.list().catch(() => []) //                                            1
+  const mine = listed.filter(info => info.type === type).sort((a, b) => b.startTime - a.startTime)
+  const agents: AgentRead[] = await Promise.all(mine.map(async (info, index) => { //                2
+    if (index >= AGENTS_SHOWN) return { info, rows: undefined } // not shown: not read
+    const rows = await $.session.messages({ agentId: info.id, last: AGENT_ROWS }).catch(() => undefined)
+    return { info, rows: Array.isArray(rows) ? rows : undefined }
+  }))
+  if (itemDefinition === undefined) itemDefinition = (await readDefinition($, type, source)) ?? null // 3, once per open
+
+  return agentDocument(type, agents, itemDefinition ?? undefined)
+}
+
+// An agent type's definition file, best-effort: the first of definitionPaths
+// that reads. Only a settings source (projectSettings: the session's folder;
+// userSettings: HOME, else USERPROFILE) is looked up at all.
+const readDefinition = async ($: EngineInterface, type: string, source: string | undefined) => {
+  if (source !== 'projectSettings' && source !== 'userSettings') return undefined
+  const cwd = source === 'projectSettings' ? await $.session.cwd().catch(() => undefined) : undefined
+  const home = source === 'userSettings'
+    ? (await $.env.get('HOME').catch(() => undefined)) ?? (await $.env.get('USERPROFILE').catch(() => undefined))
+    : undefined
+  for (const path of definitionPaths(source, type, cwd, home)) {
+    const text = await $.fs.read(path, { length: MEMORY_READ_BYTES }).catch(() => undefined)
+    if (typeof text === 'string') return { path, text }
+  }
+
+  return undefined
+}
+
 // An openable item row's document, by its group: a memory file's text (its
-// path is the row's source), a skill's runs (its name is the label), else a
-// tool row's calls (`names`, as readTools takes them).
-const readItem = ($: EngineInterface, row: ViewRow, names: ReadonlySet<string>): Promise<ViewDocument> =>
+// path is the row's source), a skill's runs (its name is the label), an
+// agent type's agents (`agentSource`: its breakdown source), else a tool
+// row's calls (`names`, as readTools takes them).
+const readItem = ($: EngineInterface, row: ViewRow, names: ReadonlySet<string>, agentSource?: string): Promise<ViewDocument> =>
   row.groupKey === 'memory' && row.source ? readMemory($, row.source)
   : row.groupKey === 'skill' ? readTranscript($, row.label, rows => skillDocument(row.label, rows))
+  : row.groupKey === 'agent' ? readAgents($, row.label, agentSource)
   : readTools($, row, names)
 
 // Where a step ends:
@@ -649,7 +692,7 @@ const measure = async (
         .map(tool => ({ serverName: tool.serverName, tokens: tool.tokens, isLoaded: true })),
       mcpServers: mcpServerNames(b),
       memoryFiles: b.memoryFiles.map(file => ({ path: file.path, tokens: file.tokens })),
-      agents: b.agents.map(agent => ({ agentType: agent.agentType, tokens: agent.tokens })),
+      agents: b.agents.map(agent => ({ agentType: agent.agentType, tokens: agent.tokens, source: agent.source })),
     },
   }
   await update($, snapshot, () => next)
@@ -1181,10 +1224,11 @@ export const register: Register = (on, options) => {
   //          fallback's Button); either flips the group's open state in the
   //          `expanded` atom, and that write redraws the pane
   //        - items show under an open group; in the live window a memory
-  //          file's, a skill's, an MCP server's or a built-in tool's is
-  //          pressable too, and opens its text in a viewport beneath it
-  //          (`itemView`, readItem: T9 the file, T10 the skill's runs, T11
-  //          the tool's calls), with a link under that which opens its file
+  //          file's, a skill's, an MCP server's, a built-in tool's or an
+  //          agent type's is pressable too, and opens its text in a viewport
+  //          beneath it (`itemView`, readItem: T9 the file, T10 the skill's
+  //          runs, T11 the tool's calls, T13 the agents and their
+  //          conversations), with a link under that which opens its file
   //          itself when there is one (terminal only; display.ts#resolveHref,
   //          per jumpTarget); the sum line closes the table
   //   4. deferred rows: counted, but outside the window; the table's last lines
@@ -1235,6 +1279,7 @@ export const register: Register = (on, options) => {
     const pickItem = async (key: string) => {
       forgetViewport(ITEM_KEY)
       itemToolList = undefined
+      itemDefinition = undefined
       await update($, viewports, all => ({ ...all, [ITEM_KEY]: INITIAL }))
       await update($, itemView, () => (openItem === key ? null : key))
     }
@@ -1249,8 +1294,13 @@ export const register: Register = (on, options) => {
     const servers = mcpServerNames(snap.breakdown)
     const itemViewport = async (row: ViewRow) => {
       const names = wireNames(row.groupKey, row.label, servers)
-      const chars = [...names].reduce((sum, name) => sum + (tally[`${row.groupKey}:${name}`]?.chars ?? 0), 0)
-      const entry = await laidOut(ITEM_KEY, `${row.key}/${row.static}/${chars}`, columns, ITEM_HEIGHT, () => readItem($, row, names))
+      // An agent's own rows are tallied under what they did (tool:Bash, ...),
+      // not under its type: its row reads again as any row lands.
+      const chars = row.groupKey === 'agent'
+        ? totalChars(tally)
+        : [...names].reduce((sum, name) => sum + (tally[`${row.groupKey}:${name}`]?.chars ?? 0), 0)
+      const agentSource = snap.breakdown.agents.find(agent => agent.agentType === row.label)?.source
+      const entry = await laidOut(ITEM_KEY, `${row.key}/${row.static}/${chars}`, columns, ITEM_HEIGHT, () => readItem($, row, names, agentSource))
       const state = (await read($, viewports))[ITEM_KEY] ?? INITIAL
 
       return drawViewport($, elements, e.surface, ITEM_KEY, sliceProps(entry, state), columns)
@@ -1259,7 +1309,7 @@ export const register: Register = (on, options) => {
     // One table row as items (drawBlocks draws them):
     //   1. a group with items, or a closing row: a line whose press flips
     //      the group (its id is the row's key, the fallback Button's key)
-    //   2. a memory file, a skill or a tool in the live window: a line (it pans with
+    //   2. a memory file, a skill, a tool or an agent type in the live window: a line (it pans with
     //      the table) whose press opens its text beneath it; open, the
     //      viewport follows, then on the terminal, when the item has a file
     //      (a memory file's path; a skill's SKILL.md once it has run:

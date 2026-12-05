@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
 
 ## Overview
 
@@ -596,8 +596,51 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   wheel tick during an in-flight draw may scroll the document that draw
   replaces (one landing's slip); the cost of a 60-row re-read on each row
   in a long session (T14). Review 2 (2026-12-05): SHIP.
-- [ ] **T13 · Agents** (M). Status, live private transcript
+- [x] **T13 · Agents** (M). Status, live private transcript
   (`messages({ agentId })`), definition file (best-effort).
+  Done on feature/agents-viewport: an agent type's row (Agents group) opens
+  the shared item viewport, `agent-content.ts#agentDocument` read by
+  `register.tsx#readAgents`: the session's agents of that type from
+  `$.agent.list()`, newest first, at most `AGENTS_SHOWN` (3), each a status
+  line (name or id · status · tokens · model) over what it is doing
+  (`label`), then its own conversation's newest `AGENT_ROWS` (40) rows
+  (`messages({ agentId, last })`, drawn as a step's are); then the type's
+  definition file. The definition is best-effort
+  (`agent-content.ts#definitionPaths`): the breakdown's `source` (now kept
+  in the stored slice, optional) says projectSettings (the session's folder,
+  `$.session.cwd()`) or userSettings (HOME, else USERPROFILE), and
+  `.claude/agents/<type>.md` there is read; a plugin's agent is not looked for.
+  Calls made for the owner:
+  - The row is the type, as the table has it; its agents are listed inside
+    (the table counts the Agent calls by type, not each agent).
+  - An agent's own rows are tallied under what it did (tool:Bash, ...),
+    so an open agent row is read again whenever any row lands (the tally's
+    total), not only its type's: a busy session re-reads it often (T14).
+  - The engine drops an ended agent's entry (a teammate's as it ends or
+    seconds after, a subagent's later: how much later is undocumented);
+    then the row says none is listed, though its calls still count.
+  - A teammate spawned with no type is listed as `teammate`, while the
+    tally files its calls under `general-purpose` (attribution.ts#sourceFor):
+    it is on no row's list (settled by the types: review 1).
+  - Each agent's conversation reads oldest first under its status, so a
+    running agent's newest rows are at the section's foot, and past 40 rows
+    the text slides as rows land; `label`, at the top, gives the live gist
+    (QUESTIONS #1: newest first instead?).
+  - The definition is read once per open; only a settings source looks a
+    folder up.
+  - No open-file link for the definition (the item viewport's link row):
+    the path is only known once read; the viewport names it.
+  Tested: unit (paths, order, cut, none) and harness (status, conversation
+  as it grows, definition; fails on the type-only cache key; a user agent's
+  file under USERPROFILE with HOME unset, read once per open). Not tested:
+  that agents past AGENTS_SHOWN aren't read; the definition dropped on a
+  pick (else a second agent row would show the first's). Not live-checked: a type the
+  engine resolves (case, a bare plugin name, a spawn hook's rewrite)
+  against the breakdown's `agentType` (OWNER-CHECKS #4); a teammate's
+  conversation read; where Claude Code finds a project agent's file;
+  how long an ended subagent stays listed; that the read lists the row
+  whose append started it (OWNER-CHECKS #1). Review 1: SHIP-WITH-FIXES;
+  review 2 (2026-12-05): SHIP.
 
 **Checkpoint C:** full drill-down end to end; human review.
 
