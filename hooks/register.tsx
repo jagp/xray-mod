@@ -21,7 +21,7 @@ import type { ToolGroup } from './tool-content'
 import { documentText, layout, rowText, withinBudget } from './viewport-layout'
 import type { LineRow, ViewDocument } from './viewport-layout'
 import { clampColumn, FOLLOWING, INITIAL, isOverViewport, titleBar } from './viewport-model'
-import { maxColumnOf } from './lines-model'
+import { FALLBACK_LINE_COST, LINE_COST, maxColumnOf, withinLinesBudget } from './lines-model'
 import type { LineSpec, LinesIntent } from './lines-model'
 import { captureWindow, recordWindow, scrubbed, scrubLabel, sealWindows, stepScrub, windowTable } from './window-history'
 import type { Intent, ViewportProps, ViewportState } from './viewport-model'
@@ -248,6 +248,29 @@ const drawLines = (elements: Elements, surface: Surface, key: string, lines: Lin
 // an element that is no line (a viewport, a Button, a linked row).
 type PaneItem = { line: LineSpec } | { element: JSX.Element }
 
+// The items within the lines' size budget (lines-model.ts#withinLinesBudget),
+// so a tab past the engine's tree bound draws its top rather than nothing:
+//   1. all the lines fit: the items unchanged
+//   2. else the items up to the last line that fits (an element among them
+//      stays), then the line counting the rest; whatever follows, elements
+//      too, is left out with them
+// `lineCost`: what a line weighs as it will draw (a row in a lines Client, or
+// a Button or Text of its own in the fallback).
+const budgeted = (items: readonly PaneItem[], lineCost: number): readonly PaneItem[] => {
+  const lines = linesOf(items)
+  const kept = withinLinesBudget(lines, undefined, lineCost)
+  if (kept.length === lines.length) return items //                               1
+  const fitting = kept.length - 1 // the last kept line is the count
+  const out: PaneItem[] = []
+  let seen = 0
+  for (const item of items) { //                                                   2
+    if ('line' in item && (seen += 1) > fitting) break
+    out.push(item)
+  }
+
+  return [...out, { line: kept[fitting]! }]
+}
+
 // The items as drawn: each run of lines between two elements becomes one
 // block (drawLines), keyed `prefix` + its place, since a Client can't hold
 // another Client (a viewport) or a row the pane must draw itself. Every
@@ -255,6 +278,7 @@ type PaneItem = { line: LineSpec } | { element: JSX.Element }
 //   1. a line joins the open run
 //   2. an element closes the run (drawn as a block) and is drawn itself
 //   3. the last run closes at the end
+// The items are first held to the lines' size budget (budgeted, below).
 const drawBlocks = (elements: Elements, surface: Surface, prefix: string, items: readonly PaneItem[], pan: Pan, columns: number): JSX.Element[] => {
   const drawn: JSX.Element[] = []
   let block: LineSpec[] = []
@@ -262,7 +286,8 @@ const drawBlocks = (elements: Elements, surface: Surface, prefix: string, items:
     if (block.length > 0) drawn.push(...drawLines(elements, surface, `${prefix}${drawn.length}`, block, pan, columns))
     block = []
   }
-  for (const item of items) {
+  const lineCost = drawsClientHere(elements, surface, `${prefix}0`) ? LINE_COST : FALLBACK_LINE_COST
+  for (const item of budgeted(items, lineCost)) {
     if ('line' in item) block.push(item.line) //                                    1
     else (closeBlock(), drawn.push(item.element)) //                                2
   }

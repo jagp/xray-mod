@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; T14 shipped (review 3: SHIP) and merged; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
 
 ## Overview
 
@@ -645,7 +645,58 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
 **Checkpoint C:** full drill-down end to end; human review.
 
 ### Phase 5: Polish
-- [ ] **T14 · Performance** (S). Incremental transcript walk, hook budget.
+- [x] **T14 · Performance** (S). Incremental transcript walk, hook budget.
+  Done on feature/performance. The walk was already incremental (each row
+  classified once, in the `session.append` hook); what grew with the
+  session was the ledger:
+  - `attribution.ts#classify` step 5: the ledger forgets each answered
+    call but the last. Kept whole it gained an entry per call of the
+    session and was copied on every stored row (O(calls) a row, O(calls²)
+    over a session). Measured by review 1 (classify and the tally fold,
+    develop against this branch): 10,000 rows 4,685 ms against 24 ms;
+    40,000 rows 100,734 ms against 64 ms; the ledger 20,000 entries
+    (1.19 MB) against one.
+  - `viewport-host.ts#laidOut`: overlapping draws of one document share
+    one build (a redraw that starts while the last still awaits its
+    transcript read used to read and lay out again), and a forget during a
+    build (a compaction, a pick) keeps that build's result out of the cache.
+  - `lines-model.ts#withinLinesBudget`, applied to every tab's lines
+    (`register.tsx#budgeted`): a tab draws its lines up to a 60,000-char
+    budget, then one dim line counting the rest. Review 1 found the pane
+    refused whole, its tabs included and with no way back, past about 820
+    steps in an open turn or about 650 open table rows (the engine's
+    100,000-char tree bound).
+  Calls made for the owner:
+  - The hook budget stands as it is: the append hook's work is now a few
+    µs a row and doesn't grow with the session; a draw's reads are bounded
+    (`last` reads: 60 rows Messages, 40 an agent; a tool or skill row reads
+    the newest 4096) and only while that view is open.
+  - Not done: a tool row still re-reads when a subagent calls the same
+    tool (the tally doesn't tell the loops apart); an agent row on any row.
+    Both only while open.
+  - A ledger stored before T14 in a running session keeps its answered
+    calls until the session ends (only new answers are forgotten).
+  - A second result for a call already forgotten would now file under
+    `tool:unknown` and add a call (before: chars on its call's row); no
+    path that sends one is known.
+  - Steps per turn are not capped: the `turns` atom grows with a long
+    turn's steps and is read on every draw (review 1: 6.1 ms a step at 600
+    steps, 9.5 ms at 1,200, in the kit); the lines budget bounds what is
+    drawn, not what is stored.
+  - Past the budget, the rows below the cut (an open viewport too) are not
+    drawn: close a group or a turn to see them. A viewport cut this way is
+    still built (it re-reads as rows land) and keeps its wheel target, which
+    can then fall in the Shifts section (only by opening a large group above
+    an open item). A fallback line (mobile, vscode) weighs 180 against a
+    Client row's 48 (review 2 measured 99,932 chars on mobile at 40 columns
+    before; now under 80,000 with a viewport open, by test). Review 3: SHIP.
+  Tested: unit (the ledger after 1,000 answered calls, calls in flight,
+  late results and handovers still filed; shared builds; a forget
+  mid-build; the lines budget) and harness (800 open skills, a 900-step
+  turn: each draws its top and a count, under the bound; both fail with
+  the budget off). Not tested: a build superseded by another id not
+  caching. Not live-checked: the wall time of a 4096-row read in a long
+  session (OWNER-CHECKS #5); how a real terminal shows a refused tree.
 - [ ] **T15 · Shipping prep** (S). README, `marketplace.json`.
 - [ ] **T16 · Footer pill `⋐∿⋑`** (S). Replace the `◧` opener with the lens
   barrel `⋐∿⋑ 71%`; the wave inverts (`∿` ↔ `∽`) while a measurement runs and

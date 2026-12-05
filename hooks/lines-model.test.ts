@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { maxColumnOf, pointerStep, shownText } from './lines-model'
+import { LINE_COST, maxColumnOf, pointerStep, shownText, withinLinesBudget } from './lines-model'
 import { keyToPan, PAN_STEP } from './viewport-model'
 
 // Two lines in a 10-column block: the title is 25 long, so the lines pan up to 15.
@@ -88,4 +88,14 @@ test('off the divider, a click still presses and a drag still pans', () => {
   // Lines with no divider (the Turns tab) never resize, even at that cell.
   const { divider: _, ...turns } = TABLE
   expect(pointerStep(undefined, { type: 'down', x: 10, y: 0, button: 'left' }, turns).gesture).toEqual({ x: 10, column: 2, moved: false })
+})
+
+test('lines past the size budget are left out, counted in one dim line (T14)', () => {
+  const lines = Array.from({ length: 10 }, (_, index) => ({ text: `step ${index}`, press: `s${index}` }))
+  const each = 'step 0'.length + 's0'.length + LINE_COST
+  expect(withinLinesBudget(lines, each * 10)).toEqual(lines) // all fit: unchanged
+  const cut = withinLinesBudget(lines, each * 4)
+  expect(cut.slice(0, 4)).toEqual(lines.slice(0, 4))
+  expect(cut[4]).toMatchObject({ dim: true, text: expect.stringContaining('6 more lines not drawn') })
+  expect(cut).toHaveLength(5)
 })

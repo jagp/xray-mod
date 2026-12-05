@@ -151,10 +151,15 @@ const textChars = (row: Row): number =>
 //      names match. That link is by arrival order: marked isInferred.
 //   4. Everything else is text by door: prompt, attachment (by its kind),
 //      hook context, the model's own text, or `other`.
+//   5. The ledger forgets each answered call but the last (T14): only a
+//      call awaiting its result, and the last result's call (step 3's
+//      link), are ever looked up again. Kept whole, it grew by every call
+//      of the session and was copied on every row (O(calls) a row).
 export const classify = (row: Row, ledger: Ledger): { contributions: Contribution[]; ledger: Ledger } => {
   const contributions: Contribution[] = []
   const calls = { ...ledger.calls }
   let lastResultId = ledger.lastResultId
+  const answered: string[] = [] // this row's results' calls (step 5)
   const add = (contribution: Contribution) =>
     contributions.push(row.agentId ? { ...contribution, agentId: row.agentId } : contribution)
 
@@ -171,6 +176,7 @@ export const classify = (row: Row, ledger: Ledger): { contributions: Contributio
           : { source: 'tool', item: 'unknown', callId: block.toolUseId, chars: block.chars },
       )
       lastResultId = block.toolUseId
+      answered.push(block.toolUseId)
     }
   }
 
@@ -187,6 +193,11 @@ export const classify = (row: Row, ledger: Ledger): { contributions: Contributio
       add({ source, item, chars })
     }
   }
+
+  // 5. answered before this row (the last result's call, now replaced) or
+  //    in it, and not the last result's call: forgotten
+  const forgotten = ledger.lastResultId === lastResultId ? answered : [...answered, ledger.lastResultId]
+  for (const id of forgotten) if (id !== undefined && id !== lastResultId) delete calls[id]
 
   return { contributions, ledger: { calls, lastResultId } }
 }
