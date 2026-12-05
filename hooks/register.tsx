@@ -460,7 +460,9 @@ const readTranscript = async (
 const readTools = ($: EngineInterface, row: ViewRow, names: ReadonlySet<string>): Promise<ViewDocument> =>
   readTranscript($, row.label, async rows => {
     const group = row.groupKey as ToolGroup
-    const listed = (itemToolList ??= await $.tool.list().catch(() => [])) //   2 (once per open)
+    // 2, listed once per open; a refused list isn't kept, so the next re-read tries again
+    itemToolList ??= await $.tool.list().catch(() => undefined)
+    const listed = itemToolList ?? []
 
     return toolDocument(row.label, group, rowCalls(rows, group, names), rowTools(listed, group, names))
   })
