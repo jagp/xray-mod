@@ -445,6 +445,9 @@ let itemBodyTop: number | undefined
 // descriptions don't change in a session, and a list runs every plugin's
 // tool.list hooks. Dropped with the viewport's text when a row is picked.
 let itemToolList: ToolInfo[] | undefined
+// The open agent row's definition file (readDefinition), read once per open;
+// null: looked for, none found. Dropped with the tool list on a pick.
+let itemDefinition: { path: string; text: string } | null | undefined
 
 // A memory file's text as a document:
 //   1. its size, to know whether one read takes all of it
@@ -500,9 +503,8 @@ const readTools = ($: EngineInterface, row: ViewRow, names: ReadonlySet<string>)
 //   1. the session's agents of that type, newest first (a refused list: none)
 //   2. the newest AGENTS_SHOWN's own conversations, AGENT_ROWS rows each
 //      (a read denied or failing: that agent's "can't read")
-//   3. its definition file, best-effort: the first of definitionPaths that
-//      reads (`source` from the breakdown; the session's folder; the home
-//      folder from HOME, else USERPROFILE)
+//   3. its definition file, best-effort (readDefinition), read once per
+//      open (`itemDefinition`): it doesn't change while the row is open
 const readAgents = async ($: EngineInterface, type: string, source: string | undefined): Promise<ViewDocument> => {
   const listed = await $.agent.list().catch(() => []) //                                            1
   const mine = listed.filter(info => info.type === type).sort((a, b) => b.startTime - a.startTime)
@@ -511,18 +513,26 @@ const readAgents = async ($: EngineInterface, type: string, source: string | und
     const rows = await $.session.messages({ agentId: info.id, last: AGENT_ROWS }).catch(() => undefined)
     return { info, rows: Array.isArray(rows) ? rows : undefined }
   }))
-  const cwd = await $.session.cwd().catch(() => undefined) //                                       3
-  const home = (await $.env.get('HOME').catch(() => undefined)) ?? (await $.env.get('USERPROFILE').catch(() => undefined))
-  let definition: { path: string; text: string } | undefined
+  if (itemDefinition === undefined) itemDefinition = (await readDefinition($, type, source)) ?? null // 3, once per open
+
+  return agentDocument(type, agents, itemDefinition ?? undefined)
+}
+
+// An agent type's definition file, best-effort: the first of definitionPaths
+// that reads. Only a settings source (projectSettings: the session's folder;
+// userSettings: HOME, else USERPROFILE) is looked up at all.
+const readDefinition = async ($: EngineInterface, type: string, source: string | undefined) => {
+  if (source !== 'projectSettings' && source !== 'userSettings') return undefined
+  const cwd = source === 'projectSettings' ? await $.session.cwd().catch(() => undefined) : undefined
+  const home = source === 'userSettings'
+    ? (await $.env.get('HOME').catch(() => undefined)) ?? (await $.env.get('USERPROFILE').catch(() => undefined))
+    : undefined
   for (const path of definitionPaths(source, type, cwd, home)) {
     const text = await $.fs.read(path, { length: MEMORY_READ_BYTES }).catch(() => undefined)
-    if (typeof text === 'string') {
-      definition = { path, text }
-      break
-    }
+    if (typeof text === 'string') return { path, text }
   }
 
-  return agentDocument(type, agents, definition)
+  return undefined
 }
 
 // An openable item row's document, by its group: a memory file's text (its
@@ -1269,6 +1279,7 @@ export const register: Register = (on, options) => {
     const pickItem = async (key: string) => {
       forgetViewport(ITEM_KEY)
       itemToolList = undefined
+      itemDefinition = undefined
       await update($, viewports, all => ({ ...all, [ITEM_KEY]: INITIAL }))
       await update($, itemView, () => (openItem === key ? null : key))
     }
