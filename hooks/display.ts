@@ -93,6 +93,13 @@ export const tabLabels = (columns: number, turns: number): [string, string, stri
   return tiers.find(labels => width(labels) <= columns) ?? tiers[tiers.length - 1]!
 }
 
+// The footer pill that opens the pane (T16): the lens barrel `⋐∿⋑` and
+// the window's percentage. The wave inverts (∿ to ∽) while a measurement
+// runs, and holds still once settled. No snapshot yet: "context" in place
+// of the percentage.
+export const pillLabel = (percent: number | undefined, isMeasuring: boolean): string =>
+  `⋐${isMeasuring ? '∽' : '∿'}⋑ ${percent === undefined ? 'context' : `${percent}%`}`
+
 // Long paths share their beginnings (every rules file starts
 // C:\Users\...\.claude\rules), so cutting from the right hides the part that
 // differs. Keep the tail instead: the last `segments` parts, prefixed "…".
