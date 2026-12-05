@@ -4,7 +4,7 @@ import type { EngineInterface, Hook, Register, SessionMessage, ToolInfo, UiOpenR
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable, mcpServerNames } from './contributions'
-import { autocompactText, columnBadges, tabLabels, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
+import { autocompactText, columnBadges, pillLabel, tabLabels, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
 import { deferredLine, fitLabelWidth, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
@@ -768,12 +768,31 @@ const later = (job: () => Promise<unknown>) => {
   queue = queue.then(job).then(() => {}, () => {})
 }
 
+// Measurements running now (T16): the footer pill's wave inverts while it
+// is above 0. Module memory, as the queue is: a reload starts both over.
+let measuring = 0
+
+// Queue a measurement. While it runs it is counted in `measuring`, and the
+// footer redrawn, so the pill's wave inverts meanwhile (T16):
+//   1. its turn in the queue: counted, the pill redrawn
+//   2. measured (a failure is the queue's to swallow)
+//   3. done either way: uncounted, the pill redrawn
 const enqueue = (
   $: EngineInterface,
   detail: 'summary' | 'full',
   cause: string,
   options: MeasureOptions = {},
-) => later(() => measure($, detail, cause, options))
+) =>
+  later(async () => {
+    measuring += 1 //                                                                       1
+    await quietly(async () => $.ui.invalidate('ui.render'))
+    try {
+      await measure($, detail, cause, options) //                                           2
+    } finally {
+      measuring = Math.max(0, measuring - 1) //                                             3
+      await quietly(async () => $.ui.invalidate('ui.render'))
+    }
+  })
 
 // Switch the count mode, used by /xray-mod-count and the pane's count button:
 //   1. measure now in the new mode, and wait for it, so the pane's table and
@@ -1211,12 +1230,13 @@ export const register: Register = (on, options) => {
     return (await wheelScrollsViewport($, e, SHIFT_KEY, shiftBodyTop)) ? {} : next(e)
   })
 
-  // The opener: a live percentage pill beside the footer's mode labels.
+  // The opener (T16): the lens pill, `⋐∿⋑ 71%`, beside the footer's mode
+  // labels; its wave inverts while a measurement runs (display.ts#pillLabel).
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     const { Box, Button } = $.ui.resolve(e)
     const snap = await read($, snapshot)
     const own = await next(e)
-    const label = snap ? `◧ ${snap.percent}%` : '◧ context'
+    const label = pillLabel(snap?.percent, measuring > 0)
 
     return (
       <Box>
