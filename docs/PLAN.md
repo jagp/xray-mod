@@ -684,7 +684,12 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     steps, 9.5 ms at 1,200, in the kit); the lines budget bounds what is
     drawn, not what is stored.
   - Past the budget, the rows below the cut (an open viewport too) are not
-    drawn: close a group or a turn to see them.
+    drawn: close a group or a turn to see them. A viewport cut this way is
+    still built (it re-reads as rows land) and keeps its wheel target, which
+    can then fall in the Shifts section (only by opening a large group above
+    an open item). A fallback line (mobile, vscode) weighs 180 against a
+    Client row's 48 (review 2 measured 99,932 chars on mobile at 40 columns
+    before; now under 80,000 with a viewport open, by test).
   Tested: unit (the ledger after 1,000 answered calls, calls in flight,
   late results and handovers still filed; shared builds; a forget
   mid-build; the lines budget) and harness (800 open skills, a 900-step
