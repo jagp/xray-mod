@@ -134,6 +134,14 @@ export const formatParts = (
   return { marker, label, numbers }
 }
 
+// A row's whole name when its name column cuts it (T17: the pane reveals it
+// on hover), else undefined.
+export const cutName = (row: ViewRow, labelWidth = LABEL_WIDTH): string | undefined => {
+  const { marker } = formatParts(row, () => '', labelWidth)
+
+  return row.label.length > labelWidth - marker.length ? row.label : undefined
+}
+
 // One row as a line:  "▸ Skills                       12.3k     4.1k ×7 ~"
 export const formatRow = (row: ViewRow, fmt: (n: number) => string, labelWidth = LABEL_WIDTH): string => {
   const { marker, label, numbers } = formatParts(row, fmt, labelWidth)

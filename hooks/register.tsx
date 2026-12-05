@@ -7,7 +7,7 @@ import { buildTable, mcpServerNames } from './contributions'
 import { autocompactText, columnBadges, pillLabel, tabLabels, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
-import { deferredLine, fitLabelWidth, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
+import { cutName, deferredLine, fitLabelWidth, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
@@ -1365,12 +1365,17 @@ export const register: Register = (on, options) => {
     //      open https: alone, so there is no Link there. A past window shows
     //      the row plain: the item now may not be the item then
     //   3. any other: a plain line, an item dim
+    // A row whose name its column cuts reveals the whole name on hover (T17).
+    const revealName = (row: ViewRow) => {
+      const name = cutName(row, width)
+      return name === undefined ? {} : { reveal: name }
+    }
     const rowItems = async (row: ViewRow): Promise<PaneItem[]> => {
       if (row.hasChildren || row.kind === 'close') { //                                 1
         linePresses.set(row.key, () => toggle(row.groupKey))
-        return [{ line: { text: formatRow(row, fmt, width), press: row.key } }]
+        return [{ line: { text: formatRow(row, fmt, width), press: row.key, ...revealName(row) } }]
       }
-      const line: LineSpec = { text: formatRow(row, fmt, width), ...(row.kind === 'item' ? { dim: true as const } : {}) }
+      const line: LineSpec = { text: formatRow(row, fmt, width), ...(row.kind === 'item' ? { dim: true as const } : {}), ...revealName(row) }
       const isOpenable = row.kind === 'item' && OPENS.has(row.groupKey) && (row.groupKey !== 'memory' || row.source !== undefined)
       if (!isOpenable || past) return [{ line }] //                                     3
       linePresses.set(row.key, () => pickItem(row.key)) //                              2
@@ -1406,7 +1411,23 @@ export const register: Register = (on, options) => {
           {past && <Button key="scrub-live" label="live" onPress={() => scrubTo(null)} />}
           {!past && <Text dimColor>live window</Text>}
         </Box>
-        {past && <Text bold>{scrubLabel(history, ledger, past, fmt, columns)}</Text>}
+        {past && (() => {
+          // The scrub label, cut to the pane; cut, its whole text shows in a
+          // box under it while the pointer is on it (T17): an engine hover
+          // reveal, no hook runs (BoxHoverProps)
+          const label = scrubLabel(history, ledger, past, fmt, columns)
+          const whole = scrubLabel(history, ledger, past, fmt)
+          return (
+            <Box key="scrub-label" flexDirection="column">
+              <Text bold>{label}</Text>
+              {label !== whole && (
+                <Box position="absolute" top={1} left={0} width={columns > 0 ? columns : undefined} display="none" borderStyle="round" hover={{ display: 'flex' }}>
+                  <Text>{whole}</Text>
+                </Box>
+              )}
+            </Box>
+          )
+        })()}
       </Box>
     )
 
