@@ -18,7 +18,7 @@
 //
 // Pure: no engine calls, unit-tested in step-content.test.ts.
 
-import type { SessionMessage } from 'claude-code'
+import type { SessionMessage, ToolUseSummary } from 'claude-code'
 
 import type { Section, ViewDocument } from './viewport-layout'
 
@@ -35,6 +35,14 @@ export const cutAtEnd = (sinceStart: readonly SessionMessage[], endUuid: string)
   return index === -1 ? undefined : sinceStart.slice(0, index + 1)
 }
 
+// One tool call as two sections, each headed `<prefix> · …`: its input (JSON)
+// and its result as the model read it, both as code; "error" in place of
+// "result" when the tool reported one. Shared with tool-content.ts.
+export const callSections = (use: ToolUseSummary, prefix: string): Section[] => [
+  { heading: `${prefix} · input`, mode: 'code', body: JSON.stringify(use.input, null, 2) },
+  { heading: `${prefix} · ${use.isError ? 'error' : 'result'}`, mode: 'code', body: use.text ?? '(no result yet)' },
+]
+
 // The rows as sections, in transcript order:
 //   - an assistant row: its text as markdown ("response"), then for each
 //     tool it called, the input (JSON) and the result as the model read it,
@@ -46,14 +54,7 @@ export const stepSections = (rows: readonly SessionMessage[]): Section[] => {
   const sections = rows.flatMap((row): Section[] => {
     if (row.role === 'assistant') {
       const said: Section[] = row.text.trim() ? [{ heading: 'response', mode: 'markdown', body: row.text }] : []
-      const calls = row.toolUses.flatMap((use): Section[] => [
-        { heading: `${use.tool} · input`, mode: 'code', body: JSON.stringify(use.input, null, 2) },
-        {
-          heading: `${use.tool} · ${use.isError ? 'error' : 'result'}`,
-          mode: 'code',
-          body: use.text ?? '(no result yet)',
-        },
-      ])
+      const calls = row.toolUses.flatMap(use => callSections(use, use.tool))
 
       return [...said, ...calls]
     }
