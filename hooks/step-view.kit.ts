@@ -136,12 +136,14 @@ export const readThenAnswer = async (kit: Awaited<ReturnType<typeof stepViewKit>
   await settle()
 }
 
-// Shifts as a subagent's steps log them (register.tsx, the turn.step hook):
+// Shifts as subagents' steps log them (register.tsx, the turn.step hook):
 // "subagent step N → N msgs, own window", one per step from `from`, no
-// measuring. The test's own turn.step hook answers each.
+// measuring. Each step is its own agent's (agent-N): one agent's steps fold
+// into one entry (register.tsx#addShift), so distinct agents fill the log.
+// The test's own turn.step hook answers each.
 export const agentSteps = async ($: Engine, from: number, count: number): Promise<void> => {
   for (let index = from; index < from + count; index += 1) {
-    const stream = $.turn.step({ turnId: 'agent-turn', index, model: 'test-model', messageCount: index, agentId: 'agent-1' })
+    const stream = $.turn.step({ turnId: 'agent-turn', index, model: 'test-model', messageCount: index, agentId: `agent-${index}` })
     let next = await stream.next()
     while (!next.done) next = await stream.next()
   }

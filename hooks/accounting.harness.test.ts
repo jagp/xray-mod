@@ -24,12 +24,13 @@ const breakdown = (messages: number, system = 3_000) => ({
 
 // The engine beneath: a breakdown whose Messages `usage()` decides, turns
 // and steps answered at once, compactions that keep what they are given.
-const standUp = (on: On, usage: () => unknown) => {
+// `usage(detail)`: the breakdown for a count of that detail (summary, full).
+const standUp = (on: On, usage: (detail: unknown) => unknown) => {
   let now = 0
   on('clock.now', () => ({ value: (now += 1_000) }))
   on('command.register', () => ({ value: { command: 'xrm' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('session.usage', () => ({ value: { context: { window: 200_000, tokens: 0, percent: 0, breakdown: usage() } } as never }))
+  on('session.usage', (_, e) => ({ value: { context: { window: 200_000, tokens: 0, percent: 0, breakdown: usage((e as { breakdown?: unknown }).breakdown) } } as never }))
   on('session.measure', (_, e) => e as never)
   on('session.compact', (_, e) => ({ messages: e.messages }) as never)
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
@@ -104,4 +105,22 @@ test('T18 after a compaction the table counts what landed since, unscaled', asyn
   expect(table).not.toContain('Bash')
   expect(table).toMatch(/Read\s+—?\s*1\.0k/)
   expect(table).not.toContain('scaled')
+})
+
+test('T18 exact mode alternating summary and full counts logs no shift when nothing moved', async ($, on) => {
+  // The same window counted two ways, 600 tokens apart on one row.
+  standUp(on, detail => (detail === 'full' ? breakdown(50_000, 40_000) : breakdown(50_000, 40_600)))
+  for (const turnId of ['t1', 't2', 't3']) {
+    await $.turn.start({ text: 'go', turnId })
+    await step($, turnId, 0)
+    await step($, turnId, 1) // a second request: a mid-turn (summary) count
+    await $.turn.complete({ turnId, answer: 'done', durationMs: 1, isAborted: false, reason: 'answer' })
+    await $.session.measure({ changed: ['context'] } as never) // the after-turn (full, in exact mode) count
+    await settle()
+  }
+  await run($, 'xrm')
+  await settle()
+  const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: 'xray-mod', props: { title: 'Context', isFocused: true, bodyColumns: 160, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } as never })
+  expect(JSON.stringify(await ui.drawn())).not.toMatch(/System prompt [+-]600/) // the table's own row is named so too
+  await ui.unmount()
 })
