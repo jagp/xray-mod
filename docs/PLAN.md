@@ -576,9 +576,24 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     layout of every result in them. A step's viewport (Turns) reaches back.
   - A person's prompt is headed "context", as in a step's viewport
     (`stepSections` can't tell it from other user text).
-  Tested: follow, let go, follow again (unit and harness; the harness test
-  fails with following off). Not live-checked: the tab's look on a real
-  terminal; the cost of a 60-row re-read on each row in a long session (T14).
+  - A view scrolled up keeps the document it was reading (no re-read until
+    it follows again): a re-read of the newest 60 drops the oldest row off
+    its top, and the text would slide under the reader (review 1, major).
+    Entering the tab follows again from the end.
+  - The tab labels shorten a tier at a time to keep the tab row one row
+    (`display.ts#tabLabels`): the turn count goes first, then "Messages"
+    becomes "Msgs" (one row down to about 29 columns).
+  - The viewport is a fixed 20 rows: in a pane shorter than about 25 rows
+    its end, where a following view stands, is below the fold.
+  Tested: follow, let go, follow again; past a full read a let-go view's
+  text holds as a row lands; re-entry follows (harness, terminal; each
+  fails with its fix taken out). Not tested: the mobile fallback (review 1
+  ran it in a scratch copy: it follows, lets go and resumes through its
+  page buttons). Not live-checked: the tab's look on a real terminal; that
+  the redraw's read lists the row that started it (OWNER-CHECKS #1); a
+  wheel tick during an in-flight draw may scroll the document that draw
+  replaces (one landing's slip); the cost of a 60-row re-read on each row
+  in a long session (T14).
 - [ ] **T13 · Agents** (M). Status, live private transcript
   (`messages({ agentId })`), definition file (best-effort).
 
