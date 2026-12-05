@@ -777,9 +777,14 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   - A box can't leave its block: in a one- or two-row block there is no
     room and nothing is revealed.
   - Mobile and vscode (no Client) keep the cut text, as planned.
-  Tested: unit (hover, what reveals, where the box goes) and harness (a cut
-  skill name revealed on a move, hidden on leaving; fails with the box
-  off). Not tested: the scrub label's reveal beyond its hidden presence.
+  - A row's `reveal` rides in the Client's props, so the lines budget
+    counts it there (review 1: long cut names took the table Client from
+    54.5K to 84K of props; now held near the budget, by test).
+  - A memory file's row reveals its path tail (its label), not the whole
+    path (QUESTIONS #11).
+  Tested: unit (hover, what reveals, where the box goes, a reveal's cost)
+  and harness (a cut skill name revealed on a move, hidden on leaving;
+  900 long cut names under 70K of props; each fails with its fix off). Not tested: the scrub label's reveal beyond its hidden presence.
   Not live-checked: the box's look and paint over the rows beneath
   (padded to cover them) in a real terminal and on desktop; the scrub
   label's engine reveal (OWNER-CHECKS #8).
