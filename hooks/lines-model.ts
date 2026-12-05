@@ -21,7 +21,10 @@ import type { DragStart } from './viewport-model'
 
 // One line: its whole text, how to draw it, and, when it is pressable, the
 // id the hooks act on (the same id its fallback Button has as its key).
-export type LineSpec = { text: string; press?: string; bold?: true; dim?: true }
+// reveal (T17): the whole of what the line cuts (a table name cut to its
+// column), shown under the pointer while the line is hovered; absent, the
+// line's own text is shown when the block's width cuts it.
+export type LineSpec = { text: string; press?: string; bold?: true; dim?: true; reveal?: string }
 
 // column: the pan, shared by every block; maxColumn: how far the whole
 // table pans (its longest line's overhang), which a block's own rows can't tell;
@@ -113,11 +116,65 @@ export const FALLBACK_LINE_COST = 180
 // The lines that fit the budget, in order, then (when some didn't) a dim line
 // counting the rest. Lines past the first that doesn't fit are all left out,
 // so what shows is the top of the tab, unbroken.
-export const withinLinesBudget = (lines: readonly LineSpec[], budget = LINES_BUDGET, lineCost = LINE_COST): LineSpec[] => {
+// `isClient`: a lines Client draws the lines (each costs LINE_COST, and its
+// `reveal` rides in the props too: T17); else each line is a Button or Text
+// (FALLBACK_LINE_COST), which draws no reveal.
+export const withinLinesBudget = (lines: readonly LineSpec[], budget = LINES_BUDGET, isClient = true): LineSpec[] => {
+  const lineCost = isClient ? LINE_COST : FALLBACK_LINE_COST
   let spent = 0
-  const fits = lines.findIndex(line => (spent += line.text.length + (line.press?.length ?? 0) + lineCost) > budget)
+  const cost = (line: LineSpec) => line.text.length + (line.press?.length ?? 0) + (isClient ? line.reveal?.length ?? 0 : 0) + lineCost
+  const fits = lines.findIndex(line => (spent += cost(line)) > budget)
   if (fits === -1) return [...lines]
   const left = lines.length - fits
 
   return [...lines.slice(0, fits), { text: `… ${left} more line${left === 1 ? '' : 's'} not drawn: the pane's size limit (close a group or a turn)`, dim: true }]
+}
+
+// --- Reveal on hover (T17) --------------------------------------------------
+// A line cut to fit (a table name cut to its column, a turn title past the
+// block's right edge) shows its whole text in a bordered box under the
+// pointer while the pointer rests on it, drawn by the lines Client itself
+// (lines.tsx) over the rows beside it. No hook runs: the Client keeps the
+// hovered row in its own state.
+
+// The row the pointer rests on after one pointer event:
+//   - a move with no button held: the row under it
+//   - leaving the block, or a button going down (a click or a drag): none
+//   - anything else: unchanged
+export const hoverAfter = (hover: number | undefined, event: { type: string; y: number; button?: string }): number | undefined =>
+  event.type === 'move' && event.button === undefined ? event.y
+  : event.type === 'leave' || event.type === 'down' ? undefined
+  : hover
+
+// What a hovered line reveals, or undefined when nothing of it is hidden:
+//   1. its `reveal`, when it has one (what the line itself cut)
+//   2. else its own text, when the block shows less than all of it (panned
+//      past its start, or running past the right edge)
+export const revealOf = (row: LineSpec | undefined, column: number, columns: number): string | undefined => {
+  if (!row) return undefined
+  if (row.reveal !== undefined && row.reveal.trim() !== '') return row.reveal //                    1
+  const text = row.text.trimEnd()
+
+  return column > 0 && text.length > 0 || text.length > column + columns ? text.trim() : undefined // 2
+}
+
+// Where the reveal box goes and what it holds, inside a block `rows` tall and
+// `columns` wide:
+//   - the text cut into lines of the box's inner width (columns less the
+//     border's two), at most `rows - 2` of them, the last ending "…" when
+//     more was cut
+//   - under the hovered row when it fits there, else above it, else from
+//     the block's top (a block too short shows what fits)
+// Undefined for a block too narrow or too short for a box at all.
+export const revealBox = (text: string, row: number, rows: number, columns: number): { top: number; lines: string[] } | undefined => {
+  const inner = columns - 2
+  const most = rows - 2
+  if (inner < 4 || most < 1) return undefined
+  const all: string[] = []
+  for (let at = 0; at < text.length; at += inner) all.push(text.slice(at, at + inner))
+  const lines = all.length <= most ? all : [...all.slice(0, most - 1), `${(all[most - 1] ?? '').slice(0, inner - 1)}…`]
+  const height = lines.length + 2
+  const top = row + 1 + height <= rows ? row + 1 : row - height >= 0 ? row - height : Math.max(0, rows - height)
+
+  return { top, lines }
 }

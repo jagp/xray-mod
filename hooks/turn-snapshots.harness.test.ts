@@ -176,9 +176,12 @@ for (const surface of ['terminal', 'desktop'] as const) {
     // A narrow pane (24 columns): the scrub label and note are cut, not
     // wrapped, and the label still leads with "past".
     const narrow = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: props(24) })
-    const lines = (await drawnText(narrow)).split('\n').filter(line => line.startsWith('past ') || line.startsWith('Deferred'))
+    // The cut label's whole text is drawn too, hidden until hovered (T17):
+    // the one "past" line longer than the pane.
+    const all = (await drawnText(narrow)).split('\n').filter(line => line.startsWith('past ') || line.startsWith('Deferred'))
+    const lines = all.filter(line => line.length <= 24)
     expect(lines).toHaveLength(2)
-    for (const line of lines) expect(line.length).toBeLessThanOrEqual(24)
+    expect(all.filter(line => line.length > 24)).toHaveLength(1)
     await narrow.unmount()
   })
 }
