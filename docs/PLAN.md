@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
 
 ## Overview
 
@@ -587,13 +587,15 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     its end, where a following view stands, is below the fold.
   Tested: follow, let go, follow again; past a full read a let-go view's
   text holds as a row lands; re-entry follows (harness, terminal; each
-  fails with its fix taken out). Not tested: the mobile fallback (review 1
+  fails with its fix taken out). Not tested: the pane handing its width to
+  `tabLabels` (the function is); the Messages viewport forgotten on
+  compaction; the mobile fallback (review 1
   ran it in a scratch copy: it follows, lets go and resumes through its
   page buttons). Not live-checked: the tab's look on a real terminal; that
   the redraw's read lists the row that started it (OWNER-CHECKS #1); a
   wheel tick during an in-flight draw may scroll the document that draw
   replaces (one landing's slip); the cost of a 60-row re-read on each row
-  in a long session (T14).
+  in a long session (T14). Review 2 (2026-12-05): SHIP.
 - [ ] **T13 · Agents** (M). Status, live private transcript
   (`messages({ agentId })`), definition file (best-effort).
 
