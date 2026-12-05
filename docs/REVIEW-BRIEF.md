@@ -9,7 +9,7 @@ ship grade").
 
 xray-mod is a Claude Code mod (plugin): a pane beside the chat that breaks
 the context window down into static overhead and active contributions, with
-drill-down viewports. Repo root: `C:\Users\jared\Projects\context-lens`.
+drill-down viewports. Repo root: this repository (the folder holding `.claude-plugin/`).
 
 - Plan and per-task records: `docs/PLAN.md` (each task's Done text lists the
   calls made, what is not tested and what is not live-checked).
