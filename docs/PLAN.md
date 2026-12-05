@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10–T13 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11–T13 next.
 
 ## Overview
 
@@ -240,7 +240,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
 - T8 links and T8c wheel, 2026-11-28: pass. Owner ratified T8's default
   call the other way: "change it to claudectl" (plugin.json default now
   `claudectl`; `os` stays selectable). Title-bar link deferral: resolved 2026-11-28,
-  owner: "move it" (to T10).
+  owner: "move it" (to T10; T10 kept it out of the title bar: see T10's calls).
 - Row 6 passes (2026-11-28, owner's /compact, his word "pass"): the last turn before
   compaction kept its pre-compaction window; the compaction was not filed against it.
   All six rows plus T7, T8 links and T8c pass: Checkpoint B is done.
@@ -308,7 +308,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   whether the focus request is refused, and what the main pane does while
   the pop-out shows.
 - [x] **T8 · Jump-to-definition stub** (S). `resolveHref` + `jumpTarget`
-  (default `claudectl` since Checkpoint B; title-bar link moved to T10). Started early: `display.ts#sourceHref`
+  (default `claudectl` since Checkpoint B; title-bar link moved to T10, which kept it a row under the viewport: see T10's calls). Started early: `display.ts#sourceHref`
   builds the tui-dashboard's `claudectl://open/...` address (else `file://`)
   and memory-file rows use it. Skills and agents need their file found
   first (T10, T13).
@@ -367,8 +367,8 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     Client that binds `onPointer` still opens on the terminal (a Client
     holds the pointer from down to up), so memory-file item rows stay
     today's pane rows (the name a Link, terminal only) between two blocks.
-    They don't pan until T9 re-homes the link; T10's title-bar link has the
-    same open question (LIVE-ONLY).
+    They don't pan until T9 re-homes the link; the same open question kept
+    T10's link out of the viewport's title bar (LIVE-ONLY; T10's calls).
   Done (feature/resizable-columns): built as designed. `register.tsx`
   draws the Window table as items through `drawBlocks` (the Turns tab's
   block splitting, lifted out so both tabs share it) under the Client key
@@ -450,10 +450,50 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   whether a click on a dim item row reads as clickable.
   Accepted 2026-12-01 (owner: "finish it"): the three calls above stand,
   and the branch merges; the live check is queued in Todoist.
-- [ ] **T10 · Skills** (M). Listing text (static); each invocation's body and
+- [x] **T10 · Skills** (M). Listing text (static); each invocation's body and
   outputs (active); SKILL.md path discovery best-effort. Picks up T8's
   title-bar link: a viewport whose document has a source file (a skill's
   SKILL.md) links to it through `resolveHref`.
+  Done (feature/skill-viewport): in the live window a skill's item row
+  (listed, run, or both) opens a viewport beneath it, as a memory file's
+  does: the two now share one item viewport (key `item`, 12 rows; one item
+  at a time by its row key, the `itemView` atom, which replaces
+  `memoryView`; `register.tsx#readItem`). A skill's document
+  (`skill-content.ts#skillDocument`, read from `$.session.messages()`):
+  its listing line, then each run of the Skill tool numbered, with its
+  args, its result and the body it loaded (paired to its call by position
+  after it: any user text row, where attribution.ts#classify also checks
+  the row came from the Skill tool); no Skill-tool run, a line saying so; a
+  denied read, "Can't read the transcript." The text is laid out again
+  when the skill's raw tally chars change (a run landing), not on a
+  re-measure (the active column's scale moves then; tested). A `skill.prompt` observer
+  stores each run skill's file by name (`skillFiles`, paths only), and on
+  the terminal a row under the viewport links to that SKILL.md.
+  Calls made for the owner:
+  - The link is not in the viewport's title bar: the title bar is drawn
+    inside the viewport's Client, where whether a Link opens is the open
+    LIVE-ONLY question. It is the T9 row under the viewport instead
+    (`open the file:`), the same for both kinds of item.
+  - A skill's file is known only once the skill has run in this session:
+    `skill.prompt` is the only event that names it (a plugin's
+    `provides` carries no folder). A listed skill never run has no link.
+  - The listing line is best-effort: the newest user row with a line
+    `- <name>: …`; none found, no listing section.
+  - A skill the person ran by typing `/name` has no Skill call, so its
+    body doesn't show as a run.
+  - An open memory file closes once on upgrade (`memoryView` is left
+    unread).
+  Not tested: a past window's skill rows drawing plain (by reading).
+  Not live-checked: that the breakdown's skill name, the Skill tool's
+  `skill` argument and `skill.prompt`'s `skill` agree (a plugin's skill
+  as `plugin:skill` in all three?); that the skill listing and a skill's
+  body come back from `$.session.messages()` as user rows in the forms
+  assumed; that no other user row (a hook's context, a reminder) lands
+  between a Skill call's result and its body, which would show as the
+  body; the link on a real terminal.
+  Accepted 2026-12-04 (owner: "flag these as pending to check and continue
+  on forward with the merge"): the calls above stand; the live checks stay
+  pending (Todoist "Waiting on Jared" live-check task, item 5).
 - [ ] **T11 · MCP / tools** (S–M). Schema (check whether `$.tool.list()`
   carries it); each call's input and result.
 - [ ] **T12 · Messages** (M). Live transcript viewport, auto-follow.

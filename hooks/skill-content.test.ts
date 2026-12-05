@@ -1,0 +1,58 @@
+import { expect, test } from 'claude-code/testing'
+import type { SessionMessage } from 'claude-code'
+
+import { listingLine, skillDocument, skillRuns } from './skill-content'
+
+const row = (fields: Partial<SessionMessage> & Pick<SessionMessage, 'role'>): SessionMessage => ({ text: '', toolUses: [], ...fields })
+
+// A Skill call as the transcript keeps it: the call, its result row, then
+// the skill's body in a row of its own.
+const call = (id: string, skill: string, args?: string) =>
+  ({ tool_use_id: id, tool: 'Skill', input: { skill, ...(args ? { args } : {}) }, text: `Launching skill: ${skill}` })
+const resultRow = (id: string) => row({ role: 'user', toolResults: [{ tool_use_id: id, text: 'Launching skill' } as never] })
+const bodyRow = (text: string) => row({ role: 'user', text })
+
+const LISTING = row({ role: 'user', text: 'The following skills are available:\n- commit: Create a git commit\n- plan: Break work into tasks' })
+
+test("a skill's runs pair each call with the body row after it, by position", () => {
+  const rows = [
+    LISTING,
+    row({ role: 'assistant', toolUses: [call('a', 'commit', '-m fix'), call('b', 'plan')] }),
+    resultRow('a'),
+    resultRow('b'),
+    bodyRow('# Commit body'),
+    bodyRow('# Plan body'),
+    row({ role: 'assistant', text: 'done' }),
+    bodyRow('the person types on'), // after the next assistant row: no body of theirs
+  ]
+  expect(skillRuns(rows, 'commit')).toEqual([{ args: '-m fix', result: 'Launching skill: commit', body: '# Commit body' }])
+  expect(skillRuns(rows, 'plan')).toEqual([{ result: 'Launching skill: plan', body: '# Plan body' }])
+  expect(skillRuns(rows, 'other')).toEqual([])
+})
+
+test('a call with no row after it has no body; a call still running has no result', () => {
+  const running = { tool_use_id: 'a', tool: 'Skill', input: { skill: 'commit' } }
+  expect(skillRuns([row({ role: 'assistant', toolUses: [running] })], 'commit')).toEqual([{ result: '(no result yet)', body: undefined }])
+})
+
+test("the listing line is the newest listing's '- name: …' line, without its dash", () => {
+  const newer = row({ role: 'user', text: '- commit: Create a commit, now with hooks' })
+  expect(listingLine([LISTING], 'commit')).toBe('commit: Create a git commit')
+  expect(listingLine([LISTING, newer], 'commit')).toBe('commit: Create a commit, now with hooks')
+  // A name that only starts another's ("plan" vs "planner") doesn't match.
+  expect(listingLine([row({ role: 'user', text: '- planner: x' })], 'plan')).toBeUndefined()
+})
+
+test("the document: its listing, then each run's args, result and body, numbered", () => {
+  const rows = [LISTING, row({ role: 'assistant', toolUses: [call('a', 'commit', '-m fix')] }), resultRow('a'), bodyRow('# Commit body')]
+  const document = skillDocument('commit', rows)
+  expect(document.title).toBe('commit')
+  expect(document.sections.map(one => [one.heading, one.mode])).toEqual([
+    ['listing', 'text'],
+    ['run 1 · args', 'code'],
+    ['run 1 · result', 'code'],
+    ['run 1 · body', 'markdown'],
+  ])
+  // Never run: the listing, and a line saying so.
+  expect(skillDocument('plan', [LISTING]).sections.map(one => one.body)).toEqual(['plan: Break work into tasks', 'No run by the Skill tool in this transcript.'])
+})

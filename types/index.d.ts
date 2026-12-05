@@ -159,9 +159,13 @@ declare module 'claude-code' {
       // The one step whose rows the Turns tab shows in a viewport (T6), by
       // its turn and its position in the turn's steps; null for none.
       stepView: { turnId: string; position: number } | null
-      // The one memory file whose text the Window tab shows in a viewport
-      // (T9), by its path; null for none.
-      memoryView: string | null
+      // The one table item whose text the Window tab shows in a viewport
+      // (a memory file T9, a skill T10), by its row key; null for none.
+      itemView: string | null
+      // Each skill's SKILL.md (or a command's .md), by the skill's name, as
+      // the engine named it when it expanded the skill (T10, skill.prompt).
+      // Paths only, never the text: the text stays in the transcript.
+      skillFiles: Record<string, string>
       // Bumped by each pop-out (T7), so an open pop-out pane draws again
       // with the document just popped; the document itself is module memory.
       popout: number
