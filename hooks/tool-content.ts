@@ -68,7 +68,7 @@ const shortName = (tool: string): string => tool.replace(/^mcp__.+?__/, '')
 //      then result
 //   3. more calls than that: a line counting the older ones left out
 //   4. none in the main transcript: a line saying so (a subagent's calls,
-//      and those before a compaction, count in the table but aren't here)
+//      and any the read no longer lists, count in the table but aren't here)
 //   5. after the calls, what each of the row's tools says it does
 export const toolDocument = (
   title: string,

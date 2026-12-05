@@ -542,7 +542,10 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   Review 1 (2026-12-05, SHIP-WITH-FIXES): the server map is kept from every
   tool (a deferred server's calls named as the pane and command agree);
   `$.tool.list()` once per open; the item viewport forgotten on compaction.
-  Not tested: a past window's tool rows drawing plain (by reading).
+  Review 2: a harness case pins the deferred server's mapping (fails when
+  the map is built from loaded tools only); a refused tool list isn't kept.
+  Not tested: a past window's tool rows drawing plain (by reading); the
+  item viewport forgotten on compaction; the tool list dropped on a pick.
   Not live-checked: that `$.tool.list()` lists deferred MCP tools with their
   descriptions (the types lean yes); that a redraw's read already lists the
   row whose append started it (else an open viewport stays a call behind:
