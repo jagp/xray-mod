@@ -100,19 +100,22 @@ export const pointerStep = (
 // is open: an open turn's steps (unbounded within a turn), an open group's
 // items (with what is installed). So the lines a tab draws stop at a budget,
 // and one dim line counts the rest:
-//   - each line costs its text and press id, plus LINE_COST for the row's
-//     serialized shape (keys, quotes, flags)
+//   - each line costs its text and press id, plus its row's serialized
+//     shape: LINE_COST as a row inside a lines Client (terminal, desktop);
+//     FALLBACK_LINE_COST where each line is a Button or Text of its own
+//     (mobile, vscode), which weighs about 107 to 125 chars more (review 2)
 //   - LINES_BUDGET leaves room under the bound for the pane's head and an
 //     open viewport's slice
 export const LINES_BUDGET = 60_000
 export const LINE_COST = 48
+export const FALLBACK_LINE_COST = 180
 
 // The lines that fit the budget, in order, then (when some didn't) a dim line
 // counting the rest. Lines past the first that doesn't fit are all left out,
 // so what shows is the top of the tab, unbroken.
-export const withinLinesBudget = (lines: readonly LineSpec[], budget = LINES_BUDGET): LineSpec[] => {
+export const withinLinesBudget = (lines: readonly LineSpec[], budget = LINES_BUDGET, lineCost = LINE_COST): LineSpec[] => {
   let spent = 0
-  const fits = lines.findIndex(line => (spent += line.text.length + (line.press?.length ?? 0) + LINE_COST) > budget)
+  const fits = lines.findIndex(line => (spent += line.text.length + (line.press?.length ?? 0) + lineCost) > budget)
   if (fits === -1) return [...lines]
   const left = lines.length - fits
 
