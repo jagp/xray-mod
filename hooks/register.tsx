@@ -4,7 +4,7 @@ import type { EngineInterface, Hook, Register, SessionMessage, ToolInfo, UiOpenR
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable, mcpServerNames } from './contributions'
-import { autocompactText, columnBadges, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
+import { autocompactText, columnBadges, tabLabels, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
 import { deferredLine, fitLabelWidth, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
@@ -1116,6 +1116,7 @@ export const register: Register = (on, options) => {
     if (!e.agentId) {
       forgetViewport(STEP_KEY) // an open step's rows were read before: read it afresh
       forgetViewport(ITEM_KEY) //  so were an open skill's or tool's calls: renumbered from what is kept
+      forgetViewport(MESSAGES_KEY) // and the Messages tab's rows
       enqueue($, 'summary', `compaction (${e.trigger})`, { isForced: true })
       later(async () => {
         const completed = (await read($, turns)).filter(turn => turn.durationMs !== undefined).map(turn => turn.turnId)
@@ -1465,18 +1466,32 @@ export const register: Register = (on, options) => {
     const pan = { column: clampColumn(await read($, linesPan), maxColumn), maxColumn }
     const turnsView = <Box flexDirection="column">{drawBlocks(elements, e.surface, LINES_PREFIX, items, pan, columns)}</Box>
 
-    // The Messages tab (T12): the transcript viewport alone, laid out again
-    // only while the tab shows and a main-transcript row has landed since
-    // (lastUuid), or the width changed (viewport-host.ts); it stands at the
-    // end while it follows (stateOf).
+    // The Messages tab (T12): the transcript viewport alone. It stands at
+    // the end while it follows (stateOf), and is read and laid out again
+    // (viewport-host.ts) only while the tab shows and:
+    //   - it follows, and a main-transcript row has landed since (lastUuid)
+    //   - or the width changed
+    // A view scrolled up (let go) keeps the document it was reading: a
+    // re-read of the newest rows drops the oldest off its top once the read
+    // is full, and the text would slide under the reader. Scrolled back to
+    // the end, it follows, and the next draw reads the rows landed since.
     const messagesView = async () => {
-      const entry = await laidOut(MESSAGES_KEY, `messages/${lastUuid ?? ''}`, columns, MESSAGES_HEIGHT, () => readMessages($))
+      const state = stateOf(await read($, viewports), MESSAGES_KEY)
+      const held = state.follow === false ? cachedViewport(MESSAGES_KEY)?.id : undefined
+      const entry = await laidOut(MESSAGES_KEY, held ?? `messages/${lastUuid ?? ''}`, columns, MESSAGES_HEIGHT, () => readMessages($))
 
-      return drawViewport($, elements, e.surface, MESSAGES_KEY, sliceProps(entry, stateOf(await read($, viewports), MESSAGES_KEY)), columns)
+      return drawViewport($, elements, e.surface, MESSAGES_KEY, sliceProps(entry, state), columns)
+    }
+    // Into the Messages tab: following again from the end, whatever was
+    // left scrolled up (the rows have moved on since).
+    const showMessages = async () => {
+      if (view !== 'messages') await update($, viewports, all => ({ ...all, [MESSAGES_KEY]: FOLLOWING }))
+      await update($, tab, () => 'messages')
     }
 
     // The pane's head: PANE_HEAD_ROWS rows (header, autocompact + count,
-    // tabs, a blank), each kept to one row at any width:
+    // tabs, a blank), each kept to one row at any width the pane is read at
+    // (the tabs down to about 29 columns):
     //   - the header is cut to the pane (fitLine)
     //   - the autocompact text gives way to the count button: fitted by
     //     hand (display.ts#autocompactText) to the room the terminal's
@@ -1488,6 +1503,9 @@ export const register: Register = (on, options) => {
     const countLabel = `count: ${countMode}`
     const autoRoom = columns > 0 ? columns - (countLabel.length + 4) - 1 : Infinity
     const autoText = autocompactText(snap.autoCompactAt ? fmt(snap.autoCompactAt) : undefined, autoRoom)
+    //   - the tab labels shorten a tier at a time to keep their row one row
+    //     (display.ts#tabLabels)
+    const [windowLabel, turnsLabel, messagesLabel] = tabLabels(columns > 0 ? columns : Infinity, ledger.length)
     return (
       <Box flexDirection="column">
         <Text bold>{fitLine(`${fmt(shown.total)} / ${fmt(shown.max)} (${shown.percent}%) · ${shown.model}`, columns)}</Text>
@@ -1510,21 +1528,21 @@ export const register: Register = (on, options) => {
         <Box gap={1}>
           <Button
             key="tab-window"
-            label="Window"
+            label={windowLabel}
             variant={view === 'window' ? 'primary' : 'secondary'}
             onPress={() => update($, tab, () => 'window')}
           />
           <Button
             key="tab-turns"
-            label={`Turns (${ledger.length})`}
+            label={turnsLabel}
             variant={view === 'turns' ? 'primary' : 'secondary'}
             onPress={() => update($, tab, () => 'turns')}
           />
           <Button
             key="tab-messages"
-            label="Messages"
+            label={messagesLabel}
             variant={view === 'messages' ? 'primary' : 'secondary'}
-            onPress={() => update($, tab, () => 'messages')}
+            onPress={showMessages}
           />
         </Box>
         <Text> </Text>
