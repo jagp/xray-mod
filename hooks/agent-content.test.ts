@@ -33,7 +33,7 @@ test('past AGENTS_SHOWN the older are counted; none listed and no file, lines sa
   const bodies = agentDocument('Explore', many, undefined).sections.map(one => one.body)
   expect(bodies).toContain('2 older agents not shown.')
   expect(agentDocument('Explore', [], undefined).sections.map(one => one.body)).toEqual([
-    'No agent of this type listed (an ended one is dropped soon after).',
+    'No agent of this type listed (an ended one is dropped after a while).',
     'No definition file found (a plugin agent is not looked for).',
   ])
 })

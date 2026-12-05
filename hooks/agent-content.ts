@@ -5,7 +5,8 @@
 //   - its agents (active): `$.agent.list()`, those spawned as that type,
 //     each with where its loop stands (status), its tokens and what it is
 //     doing (`label`: its latest progress summary, else the Agent call's
-//     description); the engine drops an agent's entry seconds after it ends
+//     description); the engine drops a teammate's entry as it ends or
+//     seconds after, a subagent's later (how much later: not documented)
 //   - each one's own conversation: `$.session.messages({ agentId, last })`,
 //     the private transcript the main one never lists, drawn as a step's
 //     rows are (step-content.ts#stepSections)
@@ -64,7 +65,7 @@ export const agentDocument = (
       ...(rows === undefined ? [{ mode: 'text' as const, body: "Can't read its conversation." }] : stepSections(rows)),
     ]),
     ...(older > 0 ? [{ mode: 'text' as const, body: `${older} older agent${older === 1 ? '' : 's'} not shown.` }] : []), // 3
-    ...(agents.length === 0 ? [{ mode: 'text' as const, body: 'No agent of this type listed (an ended one is dropped soon after).' }] : []), // 4
+    ...(agents.length === 0 ? [{ mode: 'text' as const, body: 'No agent of this type listed (an ended one is dropped after a while).' }] : []), // 4
     definition //                                                                                                 5
       ? { heading: `definition · ${definition.path}`, mode: 'markdown', body: definition.text }
       : { mode: 'text', body: 'No definition file found (a plugin agent is not looked for).' },
