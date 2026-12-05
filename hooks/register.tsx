@@ -4,7 +4,7 @@ import type { EngineInterface, Hook, Register, SessionMessage, ToolInfo, UiOpenR
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable, mcpServerNames } from './contributions'
-import { autocompactText, columnBadges, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
+import { autocompactText, columnBadges, tabLabels, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
 import { deferredLine, fitLabelWidth, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
@@ -13,15 +13,16 @@ import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, 
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
 import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
 import { skillDocument } from './skill-content'
+import { MESSAGES_READ, messagesDocument } from './messages-content'
 import { rowCalls, rowTools, toolDocument, wireNames } from './tool-content'
 import type { ToolGroup } from './tool-content'
 import { documentText, layout, rowText, withinBudget } from './viewport-layout'
 import type { LineRow, ViewDocument } from './viewport-layout'
-import { clampColumn, INITIAL, isOverViewport, titleBar } from './viewport-model'
+import { clampColumn, FOLLOWING, INITIAL, isOverViewport, titleBar } from './viewport-model'
 import { maxColumnOf } from './lines-model'
 import type { LineSpec, LinesIntent } from './lines-model'
 import { captureWindow, recordWindow, scrubbed, scrubLabel, sealWindows, stepScrub, windowTable } from './window-history'
-import type { Intent, ViewportProps } from './viewport-model'
+import type { Intent, ViewportProps, ViewportState } from './viewport-model'
 
 export const PANE = 'xray-mod'
 const TITLE = 'Context'
@@ -39,7 +40,8 @@ const viewports = atom({ plugin: 'xray-mod', key: 'viewports' } as const, {})
 const expanded = atom({ plugin: 'xray-mod', key: 'expanded' } as const, {})
 // The turn ledger (ledger.ts): the last main-loop turns, oldest first.
 const turns = atom({ plugin: 'xray-mod', key: 'turns' } as const, [])
-// Which tab the pane shows: the window's table or the turn ledger (T5b).
+// Which tab the pane shows: the window's table, the turn ledger (T5b) or
+// the transcript (T12).
 const tab = atom({ plugin: 'xray-mod', key: 'tab' } as const, 'window')
 // The window as it stood at each recent turn (window-history.ts), and which
 // one the Window tab shows: null for the live window (T5c).
@@ -86,6 +88,11 @@ const quietly = async (work: () => Promise<unknown>): Promise<void> => {
 // laid out (viewport-layout.ts); its scroll offset and collapsed flag live
 // in the `viewports` atom, keyed by its Client key.
 
+// A viewport's stored state, or where it starts: the Messages tab's at its
+// end, following (T12); every other at its top.
+const stateOf = (all: Readonly<Record<string, ViewportState>>, key: string): ViewportState =>
+  all[key] ?? (key === MESSAGES_KEY ? FOLLOWING : INITIAL)
+
 // Fold one Intent into a viewport's stored state, against its laid-out
 // document, and return the Client's next props (undefined: not a viewport
 // drawn since this module loaded). The atom write also redraws the pane.
@@ -94,7 +101,7 @@ const applyToViewport = async ($: EngineInterface, key: string, intent: Intent):
   if (!entry) return undefined
   let state = INITIAL
   await update($, viewports, all => {
-    state = nextState(entry, all[key] ?? INITIAL, intent)
+    state = nextState(entry, stateOf(all, key), intent)
     return { ...all, [key]: state }
   })
 
@@ -395,6 +402,26 @@ const PANE_HEAD_ROWS = 4
 // The main pane's tree row where the open step viewport's body starts, set
 // as the pane draws (undefined: none open): the wheel routing's input.
 let stepBodyTop: number | undefined
+
+// --- The Messages tab's transcript viewport (T12) ---------------------------
+// One viewport, the tab's whole body, over the main transcript's newest rows
+// (messages-content.ts); it follows the end as rows land (stateOf).
+const MESSAGES_KEY = 'messages'
+const MESSAGES_HEIGHT = 20
+// The main pane's tree row where its body starts: the pane's head, then the
+// viewport's title row.
+const MESSAGES_BODY_TOP = PANE_HEAD_ROWS + 1
+
+// The transcript's newest rows as a document; a read denied or failing: a note.
+const readMessages = async ($: EngineInterface): Promise<ViewDocument> => {
+  try {
+    const rows = await $.session.messages({ last: MESSAGES_READ })
+
+    return Array.isArray(rows) ? messagesDocument(rows) : noteDocument('transcript', "Can't read the transcript.")
+  } catch {
+    return noteDocument('transcript', "Can't read the transcript.")
+  }
+}
 
 // --- The Window tab's item viewport (T9 memory, T10 skills, T11 tools) -------
 // One viewport, under the table item row it opens from, over that item's
@@ -1089,6 +1116,7 @@ export const register: Register = (on, options) => {
     if (!e.agentId) {
       forgetViewport(STEP_KEY) // an open step's rows were read before: read it afresh
       forgetViewport(ITEM_KEY) //  so were an open skill's or tool's calls: renumbered from what is kept
+      forgetViewport(MESSAGES_KEY) // and the Messages tab's rows
       enqueue($, 'summary', `compaction (${e.trigger})`, { isForced: true })
       later(async () => {
         const completed = (await read($, turns)).filter(turn => turn.durationMs !== undefined).map(turn => turn.turnId)
@@ -1100,12 +1128,13 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   // The main pane's wheel: on the Turns tab the open step viewport (its body
-  // top as drawn), on the Window tab the open item's (a memory file, a skill, a tool), then the shift
+  // top as drawn), on the Messages tab its transcript, on the Window tab the open item's (a memory file, a skill, a tool), then the shift
   // log (its body the tree's last rows, above any fallback buttons:
   // ui.scroll's contentRows).
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    const isTurns = (await read($, tab)) === 'turns'
-    if (isTurns) return (await wheelScrollsViewport($, e, STEP_KEY, async () => stepBodyTop)) ? {} : next(e)
+    const view = await read($, tab)
+    if (view === 'turns') return (await wheelScrollsViewport($, e, STEP_KEY, async () => stepBodyTop)) ? {} : next(e)
+    if (view === 'messages') return (await wheelScrollsViewport($, e, MESSAGES_KEY, async () => MESSAGES_BODY_TOP)) ? {} : next(e)
     // The Window tab has two: the open item's (its body top as drawn), then
     // the shift log's, found from the tree's bottom.
     if (await wheelScrollsViewport($, e, ITEM_KEY, async () => itemBodyTop)) return {}
@@ -1131,7 +1160,9 @@ export const register: Register = (on, options) => {
 
   // The main pane, top to bottom:
   //   1. header: used / max (percent) · model, then autocompact + count toggle
-  //   2. tabs (T5b): Window | Turns, the one in view kept in the `tab` atom
+  //   2. tabs (T5b): Window | Turns | Messages (T12), the one in view kept
+  //      in the `tab` atom; Messages is the transcript's newest rows in one
+  //      viewport that follows the end as rows land (messagesView)
   //   Window tab:
   //   2b. the scrub bar (T5c): step back through past turns' windows
   //      (window-history.ts) and return to live; a past turn draws its
@@ -1435,8 +1466,32 @@ export const register: Register = (on, options) => {
     const pan = { column: clampColumn(await read($, linesPan), maxColumn), maxColumn }
     const turnsView = <Box flexDirection="column">{drawBlocks(elements, e.surface, LINES_PREFIX, items, pan, columns)}</Box>
 
+    // The Messages tab (T12): the transcript viewport alone. It stands at
+    // the end while it follows (stateOf), and is read and laid out again
+    // (viewport-host.ts) only while the tab shows and:
+    //   - it follows, and a main-transcript row has landed since (lastUuid)
+    //   - or the width changed
+    // A view scrolled up (let go) keeps the document it was reading: a
+    // re-read of the newest rows drops the oldest off its top once the read
+    // is full, and the text would slide under the reader. Scrolled back to
+    // the end, it follows, and the next draw reads the rows landed since.
+    const messagesView = async () => {
+      const state = stateOf(await read($, viewports), MESSAGES_KEY)
+      const held = state.follow === false ? cachedViewport(MESSAGES_KEY)?.id : undefined
+      const entry = await laidOut(MESSAGES_KEY, held ?? `messages/${lastUuid ?? ''}`, columns, MESSAGES_HEIGHT, () => readMessages($))
+
+      return drawViewport($, elements, e.surface, MESSAGES_KEY, sliceProps(entry, state), columns)
+    }
+    // Into the Messages tab: following again from the end, whatever was
+    // left scrolled up (the rows have moved on since).
+    const showMessages = async () => {
+      if (view !== 'messages') await update($, viewports, all => ({ ...all, [MESSAGES_KEY]: FOLLOWING }))
+      await update($, tab, () => 'messages')
+    }
+
     // The pane's head: PANE_HEAD_ROWS rows (header, autocompact + count,
-    // tabs, a blank), each kept to one row at any width:
+    // tabs, a blank), each kept to one row at any width the pane is read at
+    // (the tabs down to about 29 columns):
     //   - the header is cut to the pane (fitLine)
     //   - the autocompact text gives way to the count button: fitted by
     //     hand (display.ts#autocompactText) to the room the terminal's
@@ -1448,6 +1503,9 @@ export const register: Register = (on, options) => {
     const countLabel = `count: ${countMode}`
     const autoRoom = columns > 0 ? columns - (countLabel.length + 4) - 1 : Infinity
     const autoText = autocompactText(snap.autoCompactAt ? fmt(snap.autoCompactAt) : undefined, autoRoom)
+    //   - the tab labels shorten a tier at a time to keep their row one row
+    //     (display.ts#tabLabels)
+    const [windowLabel, turnsLabel, messagesLabel] = tabLabels(columns > 0 ? columns : Infinity, ledger.length)
     return (
       <Box flexDirection="column">
         <Text bold>{fitLine(`${fmt(shown.total)} / ${fmt(shown.max)} (${shown.percent}%) · ${shown.model}`, columns)}</Text>
@@ -1470,19 +1528,25 @@ export const register: Register = (on, options) => {
         <Box gap={1}>
           <Button
             key="tab-window"
-            label="Window"
+            label={windowLabel}
             variant={view === 'window' ? 'primary' : 'secondary'}
             onPress={() => update($, tab, () => 'window')}
           />
           <Button
             key="tab-turns"
-            label={`Turns (${ledger.length})`}
+            label={turnsLabel}
             variant={view === 'turns' ? 'primary' : 'secondary'}
             onPress={() => update($, tab, () => 'turns')}
           />
+          <Button
+            key="tab-messages"
+            label={messagesLabel}
+            variant={view === 'messages' ? 'primary' : 'secondary'}
+            onPress={showMessages}
+          />
         </Box>
         <Text> </Text>
-        {view === 'turns' ? turnsView : windowView}
+        {view === 'turns' ? turnsView : view === 'messages' ? await messagesView() : windowView}
       </Box>
     )
   })

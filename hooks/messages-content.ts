@@ -1,0 +1,34 @@
+// messages-content.ts: the main transcript's newest rows as a viewport
+// document (T12, the Messages tab).
+//
+// The tab shows one viewport that follows the conversation as it grows
+// (viewport-model.ts#FOLLOWING): read with $.session.messages({ last:
+// MESSAGES_READ }) in register.tsx#readMessages, laid out again whenever a
+// new main-transcript row is stored (the attribution state's lastUuid).
+// Each row draws as a step's rows do (step-content.ts#stepSections): the model's
+// text as markdown, each tool call's input and result as code, any other
+// user text as text.
+//
+// Pure: no engine calls, unit-tested in messages-content.test.ts.
+
+import type { SessionMessage } from 'claude-code'
+
+import { stepSections } from './step-content'
+import type { ViewDocument } from './viewport-layout'
+
+// The newest rows one read takes. Every new row lays the document out again,
+// each tool result whole, so the tab shows a recent stretch, not the session:
+// a step's own viewport (Turns tab) reaches further back.
+export const MESSAGES_READ = 60
+
+// The rows as a document, oldest first (the end is the newest, where a
+// following viewport stands):
+//   1. titled by how many rows it holds (a full read: "newest 60 rows")
+//   2. no rows yet: a line saying so
+//   3. else each row's sections
+export const messagesDocument = (rows: readonly SessionMessage[]): ViewDocument => {
+  const title = rows.length >= MESSAGES_READ ? `transcript · newest ${MESSAGES_READ} rows` : 'transcript' // 1
+  if (rows.length === 0) return { title, sections: [{ mode: 'text', body: 'No messages yet.' }] } //       2
+
+  return { title, sections: stepSections(rows) } //                                                       3
+}

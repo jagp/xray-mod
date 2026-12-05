@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
 
 ## Overview
 
@@ -556,7 +556,46 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   (review 1 measured the layout at 11 ms for 2.2 MB; the read of up to 4096
   rows is the cost, and a subagent's calls to the same tool re-read too:
   T14).
-- [ ] **T12 · Messages** (M). Live transcript viewport, auto-follow.
+- [x] **T12 · Messages** (M). Live transcript viewport, auto-follow.
+  Done on feature/messages-viewport: a third tab, Messages, beside Window
+  and Turns; its body is one 20-row viewport over the main transcript's
+  newest `MESSAGES_READ` (60) rows (`messages-content.ts#messagesDocument`,
+  read by `register.tsx#readMessages` with `messages({ last })`), each row
+  drawn as a step's are (`step-content.ts#stepSections`). It is laid out
+  again only while the tab shows and a main-transcript row has landed
+  (`lastUuid`). Auto-follow is a `follow` flag on the stored viewport state
+  (`viewport-model.ts#shownOffset`, `FOLLOWING`): the view stands at the
+  end while it follows; a scroll that leaves the end lets go, and one that
+  reaches it follows again. Only the Messages viewport starts following
+  (`register.tsx#stateOf`).
+  Calls made for the owner:
+  - A tab, not a table row: no table row is "the transcript" (the
+    Conversation group splits it by source, and a row can't tell a prompt
+    from hook context: `SessionMessage` carries only role and text).
+  - The newest 60 rows, not the session: each row lands as a re-read and a
+    layout of every result in them. A step's viewport (Turns) reaches back.
+  - A person's prompt is headed "context", as in a step's viewport
+    (`stepSections` can't tell it from other user text).
+  - A view scrolled up keeps the document it was reading (no re-read until
+    it follows again): a re-read of the newest 60 drops the oldest row off
+    its top, and the text would slide under the reader (review 1, major).
+    Entering the tab follows again from the end.
+  - The tab labels shorten a tier at a time to keep the tab row one row
+    (`display.ts#tabLabels`): the turn count goes first, then "Messages"
+    becomes "Msgs" (one row down to about 29 columns).
+  - The viewport is a fixed 20 rows: in a pane shorter than about 25 rows
+    its end, where a following view stands, is below the fold.
+  Tested: follow, let go, follow again; past a full read a let-go view's
+  text holds as a row lands; re-entry follows (harness, terminal; each
+  fails with its fix taken out). Not tested: the pane handing its width to
+  `tabLabels` (the function is); the Messages viewport forgotten on
+  compaction; the mobile fallback (review 1
+  ran it in a scratch copy: it follows, lets go and resumes through its
+  page buttons). Not live-checked: the tab's look on a real terminal; that
+  the redraw's read lists the row that started it (OWNER-CHECKS #1); a
+  wheel tick during an in-flight draw may scroll the document that draw
+  replaces (one landing's slip); the cost of a 60-row re-read on each row
+  in a long session (T14). Review 2 (2026-12-05): SHIP.
 - [ ] **T13 · Agents** (M). Status, live private transcript
   (`messages({ agentId })`), definition file (best-effort).
 

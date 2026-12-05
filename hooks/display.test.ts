@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { layout } from './viewport-layout'
-import { autocompactText, clockTime, columnBadges, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
+import { autocompactText, clockTime, tabLabels, columnBadges, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 
 test('the active column is never labelled exact', () => {
   expect(columnBadges('exact')).toEqual({ static: 'exact', active: '≈ char÷4' })
@@ -78,4 +78,11 @@ test('a memory file as a document: its tail for a title, markdown for .md, a Win
 test('a memory file cut at the read limit ends with a note saying so', () => {
   const document = memoryDocument('/x/CLAUDE.md', 'a', 256 * 1024)
   expect(document.sections.at(-1)?.body).toBe('(cut at 256 KiB: open the file for the rest)')
+})
+
+test("the tab labels shorten a tier at a time to keep the tab row one row (T12)", () => {
+  expect(tabLabels(100, 12)).toEqual(['Window', 'Turns (12)', 'Messages']) // 10 + 14 + 12 + 2 = 38
+  expect(tabLabels(37, 12)).toEqual(['Window', 'Turns', 'Messages']) //      10 + 9 + 12 + 2 = 33
+  expect(tabLabels(32, 12)).toEqual(['Window', 'Turns', 'Msgs']) //          10 + 9 + 8 + 2 = 29
+  expect(tabLabels(10, 12)).toEqual(['Window', 'Turns', 'Msgs'])
 })

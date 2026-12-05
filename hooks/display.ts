@@ -75,6 +75,24 @@ export const autocompactText = (at: string | undefined, room: number): string =>
   return forms.find(form => form.length <= room) ?? ''
 }
 
+// The pane's tab labels, fitted to `columns` (register.tsx, the pane head),
+// so the tab row stays one row: a terminal Button draws as `[ label ]`
+// (label + 4 cells) and the gap between two is a cell. Three tiers:
+//   1. Window, Turns (N), Messages
+//   2. the turn count dropped
+//   3. Messages shortened to Msgs
+// The last tier is kept below that (about 29 cells): nothing shorter reads.
+export const tabLabels = (columns: number, turns: number): [string, string, string] => {
+  const tiers: [string, string, string][] = [
+    ['Window', `Turns (${turns})`, 'Messages'],
+    ['Window', 'Turns', 'Messages'],
+    ['Window', 'Turns', 'Msgs'],
+  ]
+  const width = (labels: readonly string[]) => labels.reduce((sum, label) => sum + label.length + 4, 0) + labels.length - 1
+
+  return tiers.find(labels => width(labels) <= columns) ?? tiers[tiers.length - 1]!
+}
+
 // Long paths share their beginnings (every rules file starts
 // C:\Users\...\.claude\rules), so cutting from the right hides the part that
 // differs. Keep the tail instead: the last `segments` parts, prefixed "…".

@@ -72,7 +72,8 @@ export type Ledger = {
 // One source:item's running total of what it put into the window.
 export type Tally = { source: Source; item: string; chars: number; calls: number; isInferred: boolean }
 
-export type ViewportState = { offset: number; collapsed: boolean; column?: number } // column: the sideways pan (viewport-model.ts)
+// column: the sideways pan; follow: keeps to the end as it grows (T12) (viewport-model.ts)
+export type ViewportState = { offset: number; collapsed: boolean; column?: number; follow?: boolean }
 
 // --- T5a turn ledger (hooks/ledger.ts) ---------------------------------------
 
@@ -158,8 +159,8 @@ declare module 'claude-code' {
       expanded: Record<string, boolean>
       // The last turns of the main loop, oldest first (hooks/ledger.ts#TURN_CAP).
       turns: TurnEntry[]
-      // Which tab the main pane shows (T5b).
-      tab: 'window' | 'turns'
+      // Which tab the main pane shows (T5b; messages T12).
+      tab: 'window' | 'turns' | 'messages'
       // One window snapshot per recent turn, oldest first (T5c).
       // Shaped: register.tsx tags it ('windows-1').
       windows: Shaped<WindowSnapshot[]>
