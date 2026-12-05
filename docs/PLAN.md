@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
 
 ## Overview
 
@@ -633,12 +633,14 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   Tested: unit (paths, order, cut, none) and harness (status, conversation
   as it grows, definition; fails on the type-only cache key; a user agent's
   file under USERPROFILE with HOME unset, read once per open). Not tested:
-  that agents past AGENTS_SHOWN aren't read. Not live-checked: a type the
+  that agents past AGENTS_SHOWN aren't read; the definition dropped on a
+  pick (else a second agent row would show the first's). Not live-checked: a type the
   engine resolves (case, a bare plugin name, a spawn hook's rewrite)
   against the breakdown's `agentType` (OWNER-CHECKS #4); a teammate's
   conversation read; where Claude Code finds a project agent's file;
   how long an ended subagent stays listed; that the read lists the row
-  whose append started it (OWNER-CHECKS #1). Review 1: SHIP-WITH-FIXES.
+  whose append started it (OWNER-CHECKS #1). Review 1: SHIP-WITH-FIXES;
+  review 2 (2026-12-05): SHIP.
 
 **Checkpoint C:** full drill-down end to end; human review.
 
