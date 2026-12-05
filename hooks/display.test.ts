@@ -15,17 +15,17 @@ test('an unexpected setting falls back to the free mode', () => {
 })
 
 test('paths keep the part that differs', () => {
-  expect(pathTail('C:\\Users\\jared\\.claude\\rules\\ASKDONTASS.md')).toBe('…/rules/ASKDONTASS.md')
+  expect(pathTail('C:\\Users\\me\\.claude\\rules\\ASKDONTASS.md')).toBe('…/rules/ASKDONTASS.md')
   expect(pathTail('C:/x/CLAUDE.md', 3)).toBe('C:/x/CLAUDE.md')
 })
 
 test('claudectl: a Windows path gets the tui-dashboard address, any other a file URL', () => {
-  expect(resolveHref('C:\\Users\\jared\\My Rules\\a#b.md', undefined, 'claudectl')).toBe('claudectl://open/C:/Users/jared/My%20Rules/a%23b.md')
+  expect(resolveHref('C:\\Users\\me\\My Rules\\a#b.md', undefined, 'claudectl')).toBe('claudectl://open/C:/Users/me/My%20Rules/a%23b.md')
   expect(resolveHref('/home/me/CLAUDE.md', undefined, 'claudectl')).toBe('file:///home/me/CLAUDE.md')
 })
 
 test('os: a file URL, the drive colon kept on Windows', () => {
-  expect(resolveHref('C:\\Users\\jared\\My Rules\\a#b.md', undefined, 'os')).toBe('file:///C:/Users/jared/My%20Rules/a%23b.md')
+  expect(resolveHref('C:\\Users\\me\\My Rules\\a#b.md', undefined, 'os')).toBe('file:///C:/Users/me/My%20Rules/a%23b.md')
   expect(resolveHref('/home/me/CLAUDE.md', 12, 'os')).toBe('file:///home/me/CLAUDE.md') // no line in a file URL
 })
 

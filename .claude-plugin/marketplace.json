@@ -1,0 +1,6 @@
+{
+  "name": "xray-mod",
+  "owner": { "name": "Jared Parmenter" },
+  "description": "xray-mod, a Claude Code mod that traces every token in the context window to its source",
+  "plugins": [{ "name": "xray-mod", "source": "./", "description": "Stare deeply into your contexts" }]
+}
