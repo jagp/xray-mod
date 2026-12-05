@@ -52,7 +52,7 @@ Commands beside the pane:
 
 ## Settings
 
-Set in `/plugin` under xray-mod's options:
+Set in `/config` (or `/plugin`, under xray-mod's options):
 
 | Setting | Values | Default | What it does |
 |---|---|---|---|
@@ -61,5 +61,5 @@ Set in `/plugin` under xray-mod's options:
 
 ## Status
 
-0.9: feature-complete, in testing. Estimates are marked `≈`; the active
+Feature-complete and in testing toward 1.0. Estimates are marked `≈`; the active
 column is scaled to the engine's own Messages count when estimates exceed it.
