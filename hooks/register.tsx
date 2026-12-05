@@ -3,7 +3,7 @@ import type { EngineInterface, Hook, Register, SessionMessage, ToolInfo, UiOpenR
 
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
-import { buildTable, mcpServerNames } from './contributions'
+import { buildTable, mcpServerNames, rebaseTally } from './contributions'
 import { autocompactText, columnBadges, pillLabel, tabLabels, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
@@ -70,9 +70,15 @@ const linesPan = atom({ plugin: 'xray-mod', key: 'linesPan' } as const, 0)
 const tablePan = atom({ plugin: 'xray-mod', key: 'tablePan' } as const, 0)
 const labelWidth = atom({ plugin: 'xray-mod', key: 'labelWidth' } as const, null)
 
-// The tally's total size in chars: what the ledger diffs to find what a step added.
+// The tally's total size in chars.
 const totalChars = (tally: Readonly<Record<string, { chars: number }>>): number =>
   Object.values(tally).reduce((sum, entry) => sum + entry.chars, 0)
+// What the turn ledger diffs to find what a step added (T18): every char
+// the main loop ever added, which a compaction's rebase of the tally leaves
+// alone (else a step across it would add a negative amount); seeded from the
+// tally where an older store has no total.
+const runningTotal = (stored: { tally: Readonly<Record<string, { chars: number }>>; total?: number }): number =>
+  stored.total ?? totalChars(stored.tally)
 
 // Run an observer's work (a clock read, a tally read, a ledger or log write)
 // and swallow any failure, so it can never fail the turn or the model request
@@ -627,9 +633,13 @@ const attribution = atom(
 //   3. count a call once, on its first contribution (the tool_use itself)
 //   4. remember whether any of an item's chars were linked by arrival order
 //   5. remember the stored row's uuid: the turn ledger's anchor (ledger.ts);
-//      a row stored without one leaves the last anchor standing
+//      a row stored without one leaves the last anchor standing; and add
+//      its chars to the running total (runningTotal)
+// Main-loop rows only (T18): a subagent's rows are in its own window, not
+// the main one this tally reconciles against (the append hook keeps them out).
 const recordRow = ($: EngineInterface, row: AttributionRow, uuid: string | undefined) =>
-  update($, attribution, ({ ledger, tally, lastUuid }) => {
+  update($, attribution, stored => {
+    const { ledger, tally, lastUuid } = stored
     const out = classify(row, ledger) //                                      1
     const next = { ...tally }
     for (const part of out.contributions) {
@@ -643,7 +653,9 @@ const recordRow = ($: EngineInterface, row: AttributionRow, uuid: string | undef
       }
     }
 
-    return { ledger: out.ledger, tally: next, lastUuid: uuid ?? lastUuid } // 5
+    const added = out.contributions.reduce((sum, part) => sum + part.chars, 0)
+
+    return { ...stored, ledger: out.ledger, tally: next, lastUuid: uuid ?? lastUuid, total: runningTotal(stored) + added } // 5
   })
 
 export const diffRows = (
@@ -1026,15 +1038,21 @@ export const register: Register = (on, options) => {
     (await wheelScrollsViewport($, e, DEMO_KEY, async () => DEMO_BODY_TOP)) ? {} : next(e),
   )
 
-  // Every row on its way into the transcript: let it be stored, then classify
-  // it. Observe only; a failure here must never cost the session a row.
-  // The uuid is the stored row's, as the engine answered it: the one
-  // $.session.messages({ after }) anchors on. Another loop's row (a
-  // subagent's, a fork's: agentId set) is no anchor: the main transcript,
-  // which a step's viewport reads, doesn't list it.
+  // Every row on its way into the transcript: let it be stored, then:
+  //   1. a queue record (door `queue`): no row of the conversation; nothing
+  //   2. another loop's row (a subagent's, a fork's: agentId set): counted
+  //      only (`agentRows`, which refreshes an open agent row), since it
+  //      sits in that agent's own window, not the main one the tally
+  //      reconciles against, and must not share the main loop's call links
+  //      (T18)
+  //   3. a main-loop row: classified into the tally, its uuid the turn
+  //      ledger's anchor (the one $.session.messages({ after }) reads on from)
+  // Observe only; a failure here must never cost the session a row.
   on('session.append', async ($, e, next) => {
     const stored = await next(e)
-    await recordRow($, toRow(e), e.agentId ? undefined : stored.uuid)
+    if (e.door === 'queue') return stored //                                                    1
+    if (e.agentId) await update($, attribution, all => ({ ...all, agentRows: (all.agentRows ?? 0) + 1 })) // 2
+    else await recordRow($, toRow(e), stored.uuid) //                                           3
 
     return stored
   }).catch(($, e, next) => next(e))
@@ -1116,9 +1134,9 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     if (!e.agentId) {
       await quietly(async () => {
-        const { tally, lastUuid } = await read($, attribution)
+        const stored = await read($, attribution)
         await update($, turns, list =>
-          completeTurn(list, e.turnId, { durationMs: e.durationMs, reason: e.reason, tallyChars: totalChars(tally), uuid: lastUuid }),
+          completeTurn(list, e.turnId, { durationMs: e.durationMs, reason: e.reason, tallyChars: runningTotal(stored), uuid: stored.lastUuid }),
         )
       })
     }
@@ -1156,8 +1174,8 @@ export const register: Register = (on, options) => {
     }
     await quietly(async () => { //                                                          2
       const startedAt = await $.clock.now()
-      const { tally, lastUuid } = await read($, attribution)
-      await update($, turns, list => startStep(list, e.turnId, { index: e.index, at: startedAt, tallyChars: totalChars(tally), uuid: lastUuid }))
+      const stored = await read($, attribution)
+      await update($, turns, list => startStep(list, e.turnId, { index: e.index, at: startedAt, tallyChars: runningTotal(stored), uuid: stored.lastUuid }))
     })
 
     const result = yield* next(e) //                                                          3
@@ -1197,9 +1215,17 @@ export const register: Register = (on, options) => {
   // compaction can't refile one as its compacted self. The seal is queued
   // behind the counts, so a pending after-turn count lands first. A turn
   // still running (auto-compaction mid-turn) stays open for its own end.
+  // A main-loop compaction that stands (not a `precompute` dispatch, not one
+  // answered `{ skip }`: M1):
+  //   1. the tally rebased to what landed since it began (contributions.ts#
+  //      rebaseTally, T18): what came before is summarized away, and left in
+  //      it would scale every later row down
+  //   2. the open viewports read afresh, a count queued, the windows sealed
   on('session.compact', async ($, e, next) => {
+    const before = e.agentId ? undefined : (await read($, attribution)).tally
     const done = await next(e)
-    if (!e.agentId) {
+    if (!e.agentId && e.trigger !== 'precompute' && !('skip' in done) && before) {
+      await quietly(() => update($, attribution, all => ({ ...all, tally: rebaseTally(all.tally, before) }))) // 1
       forgetViewport(STEP_KEY) // an open step's rows were read before: read it afresh
       forgetViewport(ITEM_KEY) //  so were an open skill's or tool's calls: renumbered from what is kept
       forgetViewport(MESSAGES_KEY) // and the Messages tab's rows
@@ -1291,7 +1317,8 @@ export const register: Register = (on, options) => {
 
     if (!snap) return <Text dimColor>Measuring…</Text>
 
-    const { tally } = await read($, attribution)
+    const stored = await read($, attribution)
+    const { tally } = stored
     const open = await read($, expanded)
     const view = await read($, tab)
     const ledger = await read($, turns)
@@ -1338,10 +1365,11 @@ export const register: Register = (on, options) => {
     const servers = mcpServerNames(snap.breakdown)
     const itemViewport = async (row: ViewRow) => {
       const names = wireNames(row.groupKey, row.label, servers)
-      // An agent's own rows are tallied under what they did (tool:Bash, ...),
-      // not under its type: its row reads again as any row lands.
+      // An agent's own rows aren't tallied (they're in its own window): its
+      // row reads again as one of them lands (agentRows), or a main-loop row
+      // does (the running total: its Agent call's result among them).
       const chars = row.groupKey === 'agent'
-        ? totalChars(tally)
+        ? `${runningTotal(stored)}+${stored.agentRows ?? 0}`
         : [...names].reduce((sum, name) => sum + (tally[`${row.groupKey}:${name}`]?.chars ?? 0), 0)
       const agentSource = snap.breakdown.agents.find(agent => agent.agentType === row.label)?.source
       const entry = await laidOut(ITEM_KEY, `${row.key}/${row.static}/${chars}`, columns, ITEM_HEIGHT, () => readItem($, row, names, agentSource))
