@@ -84,3 +84,28 @@ test('prompts, model text and subagent rows are tagged', () => {
     { source: 'injection', item: 'nested_memory', chars: 3, agentId: 'agent-7' },
   ])
 })
+
+// The ledger after a sequence of events.
+const ledgerAfter = (events: Parameters<typeof toRow>[0][]): Ledger =>
+  events.reduce((ledger, event) => classify(toRow(event), ledger).ledger, EMPTY_LEDGER)
+
+test('the ledger keeps calls awaiting a result and the last answered one, not every call (T14)', () => {
+  // 1,000 answered calls: one entry left, the last (a handover's link)
+  const many = Array.from({ length: 1_000 }, (_, index) => [call(`c${index}`, 'Bash', {}), result(`c${index}`, 'Bash', 'ok')]).flat()
+  expect(Object.keys(ledgerAfter(many).calls)).toEqual(['c999'])
+
+  // two calls in flight, one answered: the other still awaits its result
+  const parallel = ledgerAfter([call('a', 'Read', {}), call('b', 'Grep', {}), result('a', 'Read', 'x')])
+  expect(Object.keys(parallel.calls).sort()).toEqual(['a', 'b'])
+  expect(Object.keys(ledgerAfter([call('a', 'Read', {}), call('b', 'Grep', {}), result('a', 'Read', 'x'), result('b', 'Grep', 'y')]).calls)).toEqual(['b'])
+})
+
+test('a pruned ledger still files a late result and a handover on their calls', () => {
+  const parts = run([
+    call('a', 'Read', {}), call('s', 'Skill', { skill: 'plan' }),
+    result('a', 'Read', 'file text'), result('s', 'Skill', 'Launching skill'),
+    handedOver('Skill', 'the skill body'),
+  ])
+  expect(parts.filter(part => part.source === 'skill').map(part => part.chars)).toEqual([expect.any(Number), 15, 14])
+  expect(parts.find(part => part.chars === 9)).toMatchObject({ source: 'tool', item: 'Read' })
+})
