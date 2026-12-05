@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Hook, Register, SessionMessage, UiOpenResult } from 'claude-code'
+import type { EngineInterface, Hook, Register, SessionMessage, ToolInfo, UiOpenResult } from 'claude-code'
 
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
@@ -412,6 +412,10 @@ const MEMORY_READ_BYTES = 256 * 1024
 // as the pane draws (undefined: none drawn): the wheel routing's input, as
 // stepBodyTop is the Turns tab's.
 let itemBodyTop: number | undefined
+// The open tool row's `$.tool.list()`, listed once per open (readTools): the
+// descriptions don't change in a session, and a list runs every plugin's
+// tool.list hooks. Dropped with the viewport's text when a row is picked.
+let itemToolList: ToolInfo[] | undefined
 
 // A memory file's text as a document:
 //   1. its size, to know whether one read takes all of it
@@ -429,7 +433,7 @@ const readMemory = async ($: EngineInterface, path: string): Promise<ViewDocumen
 }
 
 // A document built from the main transcript:
-//   1. every row it keeps (since its last compaction)
+//   1. its rows, as a read with no arguments lists them: the newest 4096
 //   2. built into the document by `build`
 //   3. a read denied or failing: a note
 const readTranscript = async (
@@ -456,7 +460,7 @@ const readTranscript = async (
 const readTools = ($: EngineInterface, row: ViewRow, names: ReadonlySet<string>): Promise<ViewDocument> =>
   readTranscript($, row.label, async rows => {
     const group = row.groupKey as ToolGroup
-    const listed = await $.tool.list().catch(() => []) //                       2
+    const listed = (itemToolList ??= await $.tool.list().catch(() => [])) //   2 (once per open)
 
     return toolDocument(row.label, group, rowCalls(rows, group, names), rowTools(listed, group, names))
   })
@@ -604,7 +608,8 @@ const measure = async (
     autoCompactAt: b.autoCompactThreshold,
     rows,
     // Just what buildTable reads, copied field by field so the stored value
-    // stays small: deferred MCP schemas sit outside the window and are dropped.
+    // stays small: deferred MCP schemas sit outside the window and are dropped,
+    // but every server's two names are kept first (mcpServers), loaded or not.
     breakdown: {
       categories: b.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens })),
       skills: b.skills && {
@@ -612,7 +617,8 @@ const measure = async (
       },
       mcpTools: b.mcpTools
         .filter(tool => tool.isLoaded)
-        .map(tool => ({ name: tool.name, serverName: tool.serverName, tokens: tool.tokens, isLoaded: true })),
+        .map(tool => ({ serverName: tool.serverName, tokens: tool.tokens, isLoaded: true })),
+      mcpServers: mcpServerNames(b),
       memoryFiles: b.memoryFiles.map(file => ({ path: file.path, tokens: file.tokens })),
       agents: b.agents.map(agent => ({ agentType: agent.agentType, tokens: agent.tokens })),
     },
@@ -1080,6 +1086,7 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     if (!e.agentId) {
       forgetViewport(STEP_KEY) // an open step's rows were read before: read it afresh
+      forgetViewport(ITEM_KEY) //  so were an open skill's or tool's calls: renumbered from what is kept
       enqueue($, 'summary', `compaction (${e.trigger})`, { isForced: true })
       later(async () => {
         const completed = (await read($, turns)).filter(turn => turn.durationMs !== undefined).map(turn => turn.turnId)
@@ -1091,7 +1098,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   // The main pane's wheel: on the Turns tab the open step viewport (its body
-  // top as drawn), on the Window tab the open item's (a memory file, a skill), then the shift
+  // top as drawn), on the Window tab the open item's (a memory file, a skill, a tool), then the shift
   // log (its body the tree's last rows, above any fallback buttons:
   // ui.scroll's contentRows).
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
@@ -1194,6 +1201,7 @@ export const register: Register = (on, options) => {
     const files = await read($, skillFiles)
     const pickItem = async (key: string) => {
       forgetViewport(ITEM_KEY)
+      itemToolList = undefined
       await update($, viewports, all => ({ ...all, [ITEM_KEY]: INITIAL }))
       await update($, itemView, () => (openItem === key ? null : key))
     }
@@ -1205,7 +1213,7 @@ export const register: Register = (on, options) => {
     //     the names it is filed under (an MCP server's wire names:
     //     tool-content.ts#wireNames). Not the row's active number: that is
     //     scaled to Messages, which moves every measure
-    const servers = mcpServerNames(snap.breakdown.mcpTools)
+    const servers = mcpServerNames(snap.breakdown)
     const itemViewport = async (row: ViewRow) => {
       const names = wireNames(row.groupKey, row.label, servers)
       const chars = [...names].reduce((sum, name) => sum + (tally[`${row.groupKey}:${name}`]?.chars ?? 0), 0)

@@ -108,13 +108,19 @@ const emptyNode = (key: string, label: string): Node => ({
   children: [],
 })
 
-// Each MCP server's wire name -> its name as /mcp lists it, from the
-// breakdown's own tools (each carries both). The tally files a call under
-// the wire name (attribution.ts#mcpServerOf), the breakdown its schema under
-// the listed one; mapped, a server's schema and its calls share one row. A
-// tool without a wire name (a snapshot stored before T11) maps nothing.
-export const mcpServerNames = (tools: BreakdownInput['mcpTools']): Record<string, string> =>
-  Object.fromEntries(tools.flatMap(tool => {
+// Each MCP server's wire name -> its name as /mcp lists it. The tally files
+// a call under the wire name (attribution.ts#mcpServerOf), the breakdown its
+// schema under the listed one; mapped, a server's schema and its calls share
+// one row:
+//   1. a stored snapshot: the map measure kept from every tool, loaded or
+//      not, so a server with no tool loaded (its calls a subagent's, or made
+//      before the next measure) still maps
+//   2. the engine's own breakdown (/xray-mod-attribution): from its tools,
+//      each of which carries both names
+// A snapshot stored before either was kept maps nothing.
+export const mcpServerNames = (breakdown: Pick<BreakdownInput, 'mcpTools' | 'mcpServers'>): Record<string, string> =>
+  breakdown.mcpServers ?? //                                                    1
+  Object.fromEntries(breakdown.mcpTools.flatMap(tool => { //                    2
     const wire = tool.name === undefined ? undefined : mcpServerOf(tool.name)
     return wire === undefined ? [] : [[wire, tool.serverName]]
   }))
@@ -179,7 +185,7 @@ export const buildTable = (breakdown: BreakdownInput, tally: Readonly<Record<str
   const entries = Object.values(tally)
   const knownTokens = entries.reduce((sum, entry) => sum + entry.chars / CHARS_PER_TOKEN, 0)
   const scale = reconcile(knownTokens, messages)
-  const servers = mcpServerNames(breakdown.mcpTools)
+  const servers = mcpServerNames(breakdown)
   let attributed = 0
   for (const entry of entries) {
     const tokens = Math.round((entry.chars / CHARS_PER_TOKEN) * scale)

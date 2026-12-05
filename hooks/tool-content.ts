@@ -13,8 +13,9 @@
 //     carries the description alone)
 //
 // Read in register.tsx#readTools; the transcript is the main conversation's
-// since its last compaction, so a subagent's calls, and calls before a
-// compaction, count in the table but are not among them.
+// newest rows (a read with no arguments: at most 4096), so a subagent's calls,
+// and any the read no longer lists (a compaction's), count in the table but
+// are not among them.
 //
 // Pure: no engine calls, unit-tested in tool-content.test.ts.
 
@@ -63,8 +64,8 @@ const shortName = (tool: string): string => tool.replace(/^mcp__.+?__/, '')
 // The row's document:
 //   1. titled by the row's label
 //   2. its calls, newest first, at most CALLS_SHOWN, each numbered by its
-//      place among all the transcript keeps (call 1 the first since the
-//      last compaction): input, then result
+//      place among all the read lists (call 1 the oldest listed): input,
+//      then result
 //   3. more calls than that: a line counting the older ones left out
 //   4. none in the main transcript: a line saying so (a subagent's calls,
 //      and those before a compaction, count in the table but aren't here)

@@ -26,9 +26,15 @@ export type BreakdownInput = {
   categories: { name: string; kind: 'used' | 'free' | 'buffer' | 'deferred'; tokens: number }[]
   skills?: { skillFrontmatter: { name: string; tokens: number }[] }
   // `name`: the tool's wire name (mcp__<server>__<tool>), which ties the
-  // server as /mcp lists it to the calls' server (contributions.ts#mcpServerNames);
-  // absent in a snapshot stored before T11.
+  // server as /mcp lists it to the calls' server (contributions.ts#mcpServerNames).
+  // The engine's breakdown carries it; the stored snapshot keeps `mcpServers`
+  // instead (below), so it is absent there.
   mcpTools: { name?: string; serverName: string; tokens: number; isLoaded: boolean }[]
+  // Each MCP server's wire name -> its name as /mcp lists it, built from every
+  // tool, loaded or not (register.tsx#measure), so a server whose tools are all
+  // deferred still maps. Absent on the engine's breakdown and on a snapshot
+  // stored before it was kept.
+  mcpServers?: Record<string, string>
   memoryFiles: { path: string; tokens: number }[]
   agents: { agentType: string; tokens: number }[]
 }

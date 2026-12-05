@@ -500,7 +500,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   and a built-in tool's row open the shared item viewport (T10's), with
   `tool-content.ts#toolDocument` read by `register.tsx#readTools`: the row's
   calls from `$.session.messages()`, newest first, each numbered from the
-  first the transcript keeps (since its last compaction), its input (JSON) and its result as the model read it
+  oldest a no-argument read lists (the newest 4096 rows), its input (JSON) and its result as the model read it
   (`step-content.ts#callSections`, now shared with the step viewport);
   then what each of the row's tools says it does (`$.tool.list()`'s
   description). A call is on the row the tally files it under
@@ -508,37 +508,50 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   way: the breakdown names a server as /mcp lists it (`claude.ai Todoist`)
   while its calls carry the wire form (`mcp__claude_ai_Todoist__…`), so one
   server could stand on two rows; the stored breakdown slice now keeps each
-  tool's wire `name` and `contributions.ts#mcpServerNames` maps the calls
-  onto the listed name (the table, its shifts and /xray-mod-attribution all
+  server's two names (`mcpServers`, mapped from every tool, loaded or not:
+  review 1) and `contributions.ts#mcpServerNames` maps the calls onto the
+  listed name (the table, its shifts and /xray-mod-attribution all
   read `buildTable`, so all show the listed name). The viewport re-reads when the tally's chars,
   summed over the row's wire names, change (tested: fails on the old key).
   Calls made for the owner:
   - One server, one row, under the name /mcp lists: a change to the
-    accepted table (its labels) and to the stored contract (`mcpTools[]`
-    gains an optional `name`). Until a server's first tool is in the window
-    and measured, its calls stand under the wire name; then the row takes
+    accepted table (its labels) and to the stored contract (the breakdown
+    gains an optional `mcpServers` map). Until the first measure after a
+    server connects, its calls stand under the wire name; then the row takes
     the listed name, and a viewport open under the old row closes.
   - No schema: the engine gives a plugin none (`ToolInfo.inputSchema` is
     never on a tool the session lists; `tool.describe` carries the
     description alone). The description stands in for it.
   - Newest call first, at most 20 (`CALLS_SHOWN`), and a line counting the
     older ones: a busy built-in runs to hundreds of calls, each result whole.
-    (A skill's runs, T10, stay oldest first.)
+    (A skill's runs, T10, stay oldest first.) A call landing while an
+    older one is read pushes the text down under the reader.
   - Calls first, the tools' descriptions after them: a server's thirty
     descriptions would otherwise bury its calls.
-  - The main transcript since its last compaction only: a subagent's calls
-    (T13 reads agents' transcripts) and calls before a compaction count in
+  - The main transcript's newest rows only (a read with no arguments: at
+    most 4096; whether it lists rows from before a compaction is unknown, so
+    an open viewport is read afresh after one): a subagent's calls (T13
+    reads agents' transcripts) and calls the read no longer lists count in
     the table but aren't shown, so a row's call count can exceed the
     viewport's, or show tokens beside "No call in the main transcript."
   - A snapshot stored before T11 has no wire names: a renamed server's past
     window may still show it on two rows.
+  - A result with no text (a screenshot-only MCP result) adds no chars, so
+    the viewport isn't re-read and its newest call keeps "(no result yet)"
+    until the next call or a reopen.
+  Review 1 (2026-12-05, SHIP-WITH-FIXES): the server map is kept from every
+  tool (a deferred server's calls named as the pane and command agree);
+  `$.tool.list()` once per open; the item viewport forgotten on compaction.
   Not tested: a past window's tool rows drawing plain (by reading).
   Not live-checked: that `$.tool.list()` lists deferred MCP tools with their
-  descriptions; that the breakdown's `mcpTools[].name` is the wire name
-  calls carry (the types say so); the look of a long Bash description at
+  descriptions (the types lean yes); that a redraw's read already lists the
+  row whose append started it (else an open viewport stays a call behind:
+  OWNER-CHECKS); the look of a long Bash description at
   the viewport's foot; the cost of a busy row (Bash, Read) left open: each
-  call re-reads the transcript and `$.tool.list()` and lays out up to 20
-  whole results again (the layout is bounded only where it is drawn).
+  call re-reads the transcript and lays out up to 20 whole results again
+  (review 1 measured the layout at 11 ms for 2.2 MB; the read of up to 4096
+  rows is the cost, and a subagent's calls to the same tool re-read too:
+  T14).
 - [ ] **T12 · Messages** (M). Live transcript viewport, auto-follow.
 - [ ] **T13 · Agents** (M). Status, live private transcript
   (`messages({ agentId })`), definition file (best-effort).
