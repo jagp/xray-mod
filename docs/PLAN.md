@@ -723,9 +723,27 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   from the public repo by each route (the `/plugin install` line typed in
   a session and its prompts, the shell line, the desktop app's steps:
   OWNER-CHECKS #6). Review 1: SHIP-WITH-FIXES; review 2: SHIP.
-- [ ] **T16 · Footer pill `⋐∿⋑`** (S). Replace the `◧` opener with the lens
+- [x] **T16 · Footer pill `⋐∿⋑`** (S). Replace the `◧` opener with the lens
   barrel `⋐∿⋑ 71%`; the wave inverts (`∿` ↔ `∽`) while a measurement runs and
   holds still when settled. Check the glyphs render in a real terminal.
+  Done on feature/footer-pill: the footer's opener reads `⋐∿⋑ 71%`
+  (`display.ts#pillLabel`; `⋐∿⋑ context` before the first count). The
+  wave shows `∽` while a measurement runs and `∿` once it lands: a
+  module counter (`register.tsx#measuring`) raised and lowered around each
+  queued measurement (`enqueue`), with `$.ui.invalidate('ui.render')` at
+  each change so the footer redraws.
+  Calls made for the owner:
+  - One inversion for the measurement's length, not an animation: a
+    flicker would need a timer redrawing the footer several times a second
+    (QUESTIONS #10).
+  - Module memory, not `$.state`: a reload starts the queue over and the
+    count with it. (A `$.state` atom was tried first: in the kit, a write
+    from the queued job read back as 0 in the footer's render; not chased.)
+  - Each measurement redraws every plugin surface twice (the invalidate);
+    a count already redraws the pane when its snapshot lands.
+  Tested: unit (the label) and harness (a held count shows `⋐∽⋑ context`,
+  then `⋐∿⋑ 27%` once it lands; fails with the wave held still). Not
+  live-checked: the glyphs in a real terminal and font (OWNER-CHECKS #7).
 - [ ] **T17 · Reveal on hover** (S–M). Anything the pane cuts to fit (a
   turn's prompt in the Turns tab, table names, the scrub label, ledger
   lines) shows its full text in a floating box under the pointer while it
