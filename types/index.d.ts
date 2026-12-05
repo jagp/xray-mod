@@ -159,8 +159,8 @@ declare module 'claude-code' {
       expanded: Record<string, boolean>
       // The last turns of the main loop, oldest first (hooks/ledger.ts#TURN_CAP).
       turns: TurnEntry[]
-      // Which tab the main pane shows (T5b).
-      tab: 'window' | 'turns'
+      // Which tab the main pane shows (T5b; messages T12).
+      tab: 'window' | 'turns' | 'messages'
       // One window snapshot per recent turn, oldest first (T5c).
       // Shaped: register.tsx tags it ('windows-1').
       windows: Shaped<WindowSnapshot[]>
