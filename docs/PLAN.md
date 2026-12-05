@@ -790,6 +790,28 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   (padded to cover them) in a real terminal and on desktop; the scrub
   label's engine reveal (OWNER-CHECKS #8).
 
+### Phase 6: Final review (stands in for Checkpoint C)
+- [ ] **T18 · Final review fixes** (M). A fresh whole-repo review of
+  develop at c411fe4 (2026-12-05) graded BLOCK; each finding reproduced by
+  a probe test. Fix list, each done when its probe passes:
+  - F1: a subagent's own rows are tallied into the main window's active
+    column and a step's "added" (and share the classify ledger, misfiling
+    a skill body). This corrects T11, T13 and T14's recorded call that a
+    subagent's calls count in the table.
+  - F2: a compaction never rebases the tally; every later row is scaled
+    down. Rebase on a compaction that stands; keep a never-reset running
+    total for the turn ledger.
+  - F3: exact mode's shift log diffs a full count against a summary one
+    (phantom ±shifts each turn); a subagent's steps flood the log. Diff like
+    against like; fold a subagent's steps into one entry.
+  - F4: the Window tab's wheel tests the shift log against the post-move
+    offset; the wheel kits send the pre-move one. Read the offset once,
+    write it only on pass-through; kits send `offset + by`.
+  - Minors: M1 (precompute / skipped compaction), M2 (queue rows counted),
+    M3 (estimate mode says "exact count"), M4 (a failing first measure stays
+    on "Measuring…"), M5 (dead `Row.color`), M6 (stale comments), M7 (atoms
+    read on every tab).
+
 ## Risks and mitigations
 
 | Risk | Impact | Mitigation |
