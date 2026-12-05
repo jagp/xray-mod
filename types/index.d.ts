@@ -25,7 +25,10 @@ export type Snapshot = {
 export type BreakdownInput = {
   categories: { name: string; kind: 'used' | 'free' | 'buffer' | 'deferred'; tokens: number }[]
   skills?: { skillFrontmatter: { name: string; tokens: number }[] }
-  mcpTools: { serverName: string; tokens: number; isLoaded: boolean }[]
+  // `name`: the tool's wire name (mcp__<server>__<tool>), which ties the
+  // server as /mcp lists it to the calls' server (contributions.ts#mcpServerNames);
+  // absent in a snapshot stored before T11.
+  mcpTools: { name?: string; serverName: string; tokens: number; isLoaded: boolean }[]
   memoryFiles: { path: string; tokens: number }[]
   agents: { agentType: string; tokens: number }[]
 }

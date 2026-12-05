@@ -75,6 +75,16 @@ test('MCP static groups by server and leaves deferred schemas out', () => {
   expect(mcp?.children.map(child => child.label)).toEqual(['linear'])
 })
 
+test("an MCP server's calls (wire name) land on its schema's row (the name /mcp lists)", () => {
+  const listed = {
+    ...BREAKDOWN,
+    mcpTools: [{ name: 'mcp__claude_ai_Todoist__find-tasks', serverName: 'claude.ai Todoist', tokens: 2_000, isLoaded: true }],
+  }
+  const mcp = node(buildTable(listed, tally([['mcp', 'claude_ai_Todoist', 400, 1], ['mcp', 'other', 400, 1]])).nodes, 'mcp')
+  expect(mcp?.children.find(child => child.label === 'claude.ai Todoist')).toMatchObject({ static: 2_000, active: 100, calls: 1 })
+  expect(mcp?.children.map(child => child.label).sort()).toEqual(['claude.ai Todoist', 'other']) // unknown: its wire name
+})
+
 test('system is what the window holds beyond itemized static and Messages', () => {
   // 100k used - 40k Messages - (655 skills + 10k MCP + 5k memory + 300 agents)
   expect(node(buildTable(BREAKDOWN, {}).nodes, 'system')?.static).toBe(44_045)

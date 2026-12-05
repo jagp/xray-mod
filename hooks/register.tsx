@@ -588,7 +588,7 @@ const measure = async (
       },
       mcpTools: b.mcpTools
         .filter(tool => tool.isLoaded)
-        .map(tool => ({ serverName: tool.serverName, tokens: tool.tokens, isLoaded: true })),
+        .map(tool => ({ name: tool.name, serverName: tool.serverName, tokens: tool.tokens, isLoaded: true })),
       memoryFiles: b.memoryFiles.map(file => ({ path: file.path, tokens: file.tokens })),
       agents: b.agents.map(agent => ({ agentType: agent.agentType, tokens: agent.tokens })),
     },

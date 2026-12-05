@@ -25,6 +25,7 @@
 // Pure: no engine calls, so every rule is unit-tested (contributions.test.ts).
 
 import type { BreakdownInput, Source, Tally } from '../types'
+import { mcpServerOf } from './attribution'
 
 // The slice of SessionContextBreakdown this model reads. It is declared in the
 // state contract (types/index.d.ts) because the stored snapshot carries one.
@@ -107,6 +108,17 @@ const emptyNode = (key: string, label: string): Node => ({
   children: [],
 })
 
+// Each MCP server's wire name -> its name as /mcp lists it, from the
+// breakdown's own tools (each carries both). The tally files a call under
+// the wire name (attribution.ts#mcpServerOf), the breakdown its schema under
+// the listed one; mapped, a server's schema and its calls share one row. A
+// tool without a wire name (a snapshot stored before T11) maps nothing.
+export const mcpServerNames = (tools: BreakdownInput['mcpTools']): Record<string, string> =>
+  Object.fromEntries(tools.flatMap(tool => {
+    const wire = tool.name === undefined ? undefined : mcpServerOf(tool.name)
+    return wire === undefined ? [] : [[wire, tool.serverName]]
+  }))
+
 // Find the child with this label, creating it on first use, so static and
 // active amounts for the same skill (or server, or agent) share one row.
 const childOf = (parent: Node, label: string): Node => {
@@ -167,14 +179,17 @@ export const buildTable = (breakdown: BreakdownInput, tally: Readonly<Record<str
   const entries = Object.values(tally)
   const knownTokens = entries.reduce((sum, entry) => sum + entry.chars / CHARS_PER_TOKEN, 0)
   const scale = reconcile(knownTokens, messages)
+  const servers = mcpServerNames(breakdown.mcpTools)
   let attributed = 0
   for (const entry of entries) {
     const tokens = Math.round((entry.chars / CHARS_PER_TOKEN) * scale)
     const target = GROUP_OF_SOURCE[entry.source]
     // Conversation rows name their source too ("assistant text", "other command"),
     // except where the two are the same word ("prompt", not "prompt prompt").
+    // An MCP call lands on its server's listed name when the breakdown knows it.
     const label =
-      target !== 'conversation' ? entry.item
+      target === 'mcp' ? servers[entry.item] ?? entry.item
+      : target !== 'conversation' ? entry.item
       : entry.item === entry.source ? entry.source
       : `${entry.source} ${entry.item}`
     const child = childOf(group(target), label)
