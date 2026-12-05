@@ -596,8 +596,35 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   wheel tick during an in-flight draw may scroll the document that draw
   replaces (one landing's slip); the cost of a 60-row re-read on each row
   in a long session (T14). Review 2 (2026-12-05): SHIP.
-- [ ] **T13 · Agents** (M). Status, live private transcript
+- [x] **T13 · Agents** (M). Status, live private transcript
   (`messages({ agentId })`), definition file (best-effort).
+  Done on feature/agents-viewport: an agent type's row (Agents group) opens
+  the shared item viewport, `agent-content.ts#agentDocument` read by
+  `register.tsx#readAgents`: the session's agents of that type from
+  `$.agent.list()`, newest first, at most `AGENTS_SHOWN` (3), each a status
+  line (name or id · status · tokens · model) over what it is doing
+  (`label`), then its own conversation's newest `AGENT_ROWS` (40) rows
+  (`messages({ agentId, last })`, drawn as a step's are); then the type's
+  definition file. The definition is best-effort
+  (`agent-content.ts#definitionPaths`): the breakdown's `source` (now kept
+  in the stored slice, optional) says projectSettings (the session's folder,
+  `$.session.cwd()`) or userSettings (HOME, else USERPROFILE), and
+  `.claude/agents/<type>.md` there is read; a plugin's agent is not looked for.
+  Calls made for the owner:
+  - The row is the type, as the table has it; its agents are listed inside
+    (the table counts the Agent calls by type, not each agent).
+  - An agent's own rows are tallied under what it did (tool:Bash, ...),
+    so an open agent row is read again whenever any row lands (the tally's
+    total), not only its type's: a busy session re-reads it often (T14).
+  - The engine drops an ended agent's entry soon after; then the row says
+    none is listed, though its calls still count.
+  - No open-file link for the definition (the item viewport's link row):
+    the path is only known once read; the viewport names it.
+  Tested: unit (paths, order, cut, none) and harness (status, conversation
+  as it grows, definition; fails on the type-only cache key). Not
+  live-checked: `$.agent.list()` `type` matching the breakdown's
+  `agentType` for each kind of agent; a teammate's conversation read; the
+  definition path for a project agent outside the session's folder.
 
 **Checkpoint C:** full drill-down end to end; human review.
 
