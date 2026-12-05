@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { apply, clampOffset, dragTarget, INITIAL, isOverViewport, keyToIntent, PAN_STEP, titleBar } from './viewport-model'
+import { apply, clampOffset, dragTarget, FOLLOWING, INITIAL, isOverViewport, keyToIntent, PAN_STEP, shownOffset, titleBar } from './viewport-model'
 
 // 500 lines through a 12-row window: the last valid offset is 488.
 const TOTAL = 500
@@ -77,4 +77,16 @@ test('a drag pans by the distance moved, against its direction (content follows 
   // Down at x 30 with the view at column 4: moving left 6 shows 6 more on the right.
   expect(dragTarget({ x: 30, column: 4 }, 24)).toBe(10)
   expect(dragTarget({ x: 30, column: 4 }, 32)).toBe(2)
+})
+
+test('a following viewport stands at the end, lets go when scrolled up, follows again at the end (T12)', () => {
+  // 30 rows, 10 shown: the end is offset 20, wherever the stored offset says
+  expect(shownOffset(FOLLOWING, 30, 10)).toBe(20)
+  expect(shownOffset({ ...FOLLOWING, offset: 3 }, 30, 10)).toBe(20)
+  const up = apply(FOLLOWING, { type: 'scroll', by: -5 }, 30, 10)
+  expect(up).toMatchObject({ offset: 15, follow: false })
+  expect(shownOffset(up, 40, 10)).toBe(15) // rows landing don't move a view that let go
+  expect(apply(up, { type: 'scroll', by: 40 }, 40, 10)).toMatchObject({ offset: 30, follow: true })
+  // a viewport that never followed never starts to
+  expect(apply(INITIAL, { type: 'scroll', by: 40 }, 30, 10).follow).toBeUndefined()
 })

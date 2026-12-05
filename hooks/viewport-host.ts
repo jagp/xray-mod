@@ -14,7 +14,7 @@
 
 import { documentText, layout } from './viewport-layout'
 import type { Layout, ViewDocument } from './viewport-layout'
-import { apply, clampColumn, clampOffset } from './viewport-model'
+import { apply, clampColumn, shownOffset } from './viewport-model'
 import type { Intent, ViewportProps, ViewportState } from './viewport-model'
 
 export type Laid = {
@@ -76,14 +76,15 @@ const maxColumn = (entry: Laid): number => {
 // The Client's props for one state: the slice of rows in view.
 //   1. offset and column are clamped here as well: a narrower width lays
 //      the same document out in more rows (a wider one in fewer, and with
-//      less to pan) under the stored values
+//      less to pan) under the stored values; a following viewport stands
+//      at the end (viewport-model.ts#shownOffset)
 //   2. each cut row shows its whole line from the panned column, so code
 //      lines move together and stay aligned; wrapped rows never pan
 //   3. `full` is dropped from what the Client gets: a line can be very
 //      long, and props have a cap (viewport-model.ts#ViewportProps)
 export const sliceProps = (entry: Laid, state: ViewportState): ViewportProps => {
   const total = entry.layout.rows.length
-  const offset = clampOffset(state.offset, total, entry.height) //              1
+  const offset = shownOffset(state, total, entry.height) //                    1
   const furthest = maxColumn(entry)
   const column = clampColumn(state.column ?? 0, furthest)
   const { textWidth } = entry.layout

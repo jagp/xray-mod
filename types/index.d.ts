@@ -72,7 +72,8 @@ export type Ledger = {
 // One source:item's running total of what it put into the window.
 export type Tally = { source: Source; item: string; chars: number; calls: number; isInferred: boolean }
 
-export type ViewportState = { offset: number; collapsed: boolean; column?: number } // column: the sideways pan (viewport-model.ts)
+// column: the sideways pan; follow: keeps to the end as it grows (T12) (viewport-model.ts)
+export type ViewportState = { offset: number; collapsed: boolean; column?: number; follow?: boolean }
 
 // --- T5a turn ledger (hooks/ledger.ts) ---------------------------------------
 

@@ -15,7 +15,11 @@ import { fitLine } from './ledger'
 
 // column: how far the view is panned sideways along its cut lines (code);
 // absent in what was stored before panning, which reads as 0.
-export type ViewportState = { offset: number; collapsed: boolean; column?: number }
+// follow (T12): set on a viewport that keeps to its document's end as it
+// grows (the Messages tab's transcript): true while the view sits at the
+// end, so new rows scroll into view; false once scrolled up, until scrolled
+// back down to the end. Absent: a viewport that never follows.
+export type ViewportState = { offset: number; collapsed: boolean; column?: number; follow?: boolean }
 
 // What the Client asks the hooks to do.
 export type Intent =
@@ -44,6 +48,8 @@ export type ViewportProps = {
 export const PAN_STEP = 8
 
 export const INITIAL: ViewportState = { offset: 0, collapsed: false }
+// A following viewport's start: at the end, keeping to it.
+export const FOLLOWING: ViewportState = { ...INITIAL, follow: true }
 
 // Keep the window inside the text:
 //   - never above line 0
@@ -52,8 +58,15 @@ export const INITIAL: ViewportState = { offset: 0, collapsed: false }
 export const clampOffset = (offset: number, total: number, height: number): number =>
   Math.max(0, Math.min(offset, Math.max(0, total - height)))
 
+// Where the view stands: the end while it follows, else its stored offset,
+// clamped to the text either way.
+export const shownOffset = (state: ViewportState, total: number, height: number): number =>
+  clampOffset(state.follow ? total : state.offset, total, height)
+
 // Apply one Intent to a viewport's state, returning the new state:
-//   - scroll: shift the offset, then clamp it to the text
+//   - scroll: shift the offset from where the view stands (shownOffset),
+//     then clamp it to the text; a following viewport follows again exactly
+//     when the scroll leaves it at the end
 //   - pan: move to the column asked for, kept within [0, maxColumn]
 //     (maxColumn 0, the default: no cut line, so nothing to pan)
 //   - toggle: flip collapsed
@@ -66,7 +79,10 @@ export const apply = (
   maxColumn = 0,
 ): ViewportState => {
   if (intent.type === 'scroll') {
-    return { ...state, offset: clampOffset(state.offset + intent.by, total, height) }
+    const offset = clampOffset(shownOffset(state, total, height) + intent.by, total, height)
+    const follow = state.follow === undefined ? {} : { follow: offset >= Math.max(0, total - height) }
+
+    return { ...state, offset, ...follow }
   }
   if (intent.type === 'pan') return { ...state, column: clampColumn(intent.to, maxColumn) }
   if (intent.type === 'toggle') return { ...state, collapsed: !state.collapsed }
