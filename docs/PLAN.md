@@ -645,7 +645,34 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
 **Checkpoint C:** full drill-down end to end; human review.
 
 ### Phase 5: Polish
-- [ ] **T14 · Performance** (S). Incremental transcript walk, hook budget.
+- [x] **T14 · Performance** (S). Incremental transcript walk, hook budget.
+  Done on feature/performance. The walk was already incremental (each row
+  classified once, in the `session.append` hook); what grew with the
+  session was the ledger:
+  - `attribution.ts#classify` step 5: the ledger forgets each answered
+    call but the last. Kept whole it gained an entry per call of the
+    session and was copied on every stored row (O(calls) a row, O(calls²)
+    over a session). Measured (a scratch run, not kept): 40,000 rows
+    through classify and the tally in 153 ms, about 4 µs a row, the ledger
+    one entry at the end.
+  - `viewport-host.ts#laidOut`: overlapping draws of one document share
+    one build (a redraw that starts while the last still awaits its
+    transcript read used to read and lay out again), and a forget during a
+    build (a compaction, a pick) keeps that build's result out of the cache.
+  Calls made for the owner:
+  - The hook budget stands as it is: the append hook's work is now a few
+    µs a row and doesn't grow with the session; a draw's reads are bounded
+    (`last` reads: 60 rows Messages, 40 an agent; a tool or skill row reads
+    the newest 4096) and only while that view is open.
+  - Not done: a tool row still re-reads when a subagent calls the same
+    tool (the tally doesn't tell the loops apart); an agent row on any row.
+    Both only while open.
+  - A ledger stored before T14 in a running session keeps its answered
+    calls until the session ends (only new answers are forgotten).
+  Tested: unit (the ledger after 1,000 answered calls, calls in flight,
+  late results and handovers still filed; shared builds; a forget
+  mid-build). Not live-checked: the wall time of a 4096-row read in a long
+  session (an open tool or skill row).
 - [ ] **T15 · Shipping prep** (S). README, `marketplace.json`.
 - [ ] **T16 · Footer pill `⋐∿⋑`** (S). Replace the `◧` opener with the lens
   barrel `⋐∿⋑ 71%`; the wave inverts (`∿` ↔ `∽`) while a measurement runs and
