@@ -16,8 +16,9 @@ type On = Parameters<TestBody>[1]
 const drawnJson = async (ui: { drawn: () => Promise<unknown> }) => JSON.stringify(await ui.drawn())
 
 // The pane over a breakdown of `count` skills, mounted on `surface`.
-const skillsPane = async ($: Engine, on: On, count: number, surface: 'terminal' | 'mobile', columns: number) => {
-  const skills = Array.from({ length: count }, (_, index) => ({ name: `s${index}`, tokens: 40 + index }))
+// `nameOf`: each skill's name (short by default).
+const skillsPane = async ($: Engine, on: On, count: number, surface: 'terminal' | 'mobile', columns: number, nameOf = (index: number) => `s${index}`) => {
+  const skills = Array.from({ length: count }, (_, index) => ({ name: nameOf(index), tokens: 40 + index }))
   let now = 0
   on('command.register', () => ({ value: { command: 'xrm' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -75,5 +76,16 @@ test('T14 an open turn of 900 steps draws its top and counts the rest', { timeou
   expect(drawn).toContain('more lines not drawn')
   expect(drawn).toContain('tab-window')
   expect(drawn.length).toBeLessThan(100_000)
+  await ui.unmount()
+})
+
+// Each cut name rides in its row as the hover reveal (T17), so the budget
+// counts it: review 1 of T17 measured 84K of Client props here before.
+test('T17 900 open skills with long cut names keep the table Client near the budget', async ($, on) => {
+  const ui = await skillsPane($, on, 900, 'terminal', 35, index => `plugin-with-a-long-name:skill-number-${index}-with-more-words`)
+  await pressRow(ui, 'skill')
+  const sizes = (await ui.findAll({ type: 'Client' })).map(found => JSON.stringify(found.props.props).length)
+  expect(Math.max(...sizes)).toBeLessThan(70_000)
+  expect(await drawnJson(ui)).toContain('more lines not drawn')
   await ui.unmount()
 })
