@@ -623,7 +623,7 @@ export const fmt = (n: number): string =>
 
 const signed = (n: number): string => (n > 0 ? `+${fmt(n)}` : `-${fmt(-n)}`)
 
-// --- T2 attribution spike: tally each source's share of the window ----------
+// --- Attribution (T2): tally each source's share of the window ---------------
 // Every transcript row passes through the session.append hook below and is
 // classified (attribution.ts); the running tally lives in $.state, so a
 // module reload keeps it. Keyed "source:item", e.g. "skill:plugin-authoring".
@@ -812,6 +812,9 @@ const later = (job: () => Promise<unknown>) => {
 // Measurements running now (T16): the footer pill's wave inverts while it
 // is above 0. Module memory, as the queue is: a reload starts both over.
 let measuring = 0
+// Why the last measurement failed, cleared by the next that lands (M4); the
+// pane says it while it has no count to draw.
+let measureError: string | undefined
 
 // Queue a measurement. While it runs it is counted in `measuring`, and the
 // footer redrawn, so the pill's wave inverts meanwhile (T16):
@@ -829,6 +832,10 @@ const enqueue = (
     await quietly(async () => $.ui.invalidate('ui.render'))
     try {
       await measure($, detail, cause, options) //                                           2
+      measureError = undefined
+    } catch (error) {
+      measureError = error instanceof Error ? error.message : String(error)
+      throw error // the queue swallows it (later)
     } finally {
       measuring = Math.max(0, measuring - 1) //                                             3
       await quietly(async () => $.ui.invalidate('ui.render'))
@@ -863,10 +870,11 @@ const openPane = async ($: EngineInterface) => {
   return opened
 }
 
-// What both /xray-mod and /xrm do: open the pane (which starts an exact count).
+// What both /xray-mod and /xrm do: open the pane (which starts a count, in
+// the count mode set: M3 of the final review).
 // The engine prefixes command output with the plugin name, so the text omits it.
 const openCommand = async ($: EngineInterface) => ({
-  text: openedText(await openPane($), 'Opened; exact count running.'),
+  text: openedText(await openPane($), `Opened; ${countMode === 'exact' ? 'exact' : 'estimated'} count running.`),
 })
 
 export const register: Register = (on, options) => {
@@ -1106,8 +1114,8 @@ export const register: Register = (on, options) => {
     return { text: lines.join('\n') }
   })
 
-  // /xray-mod-turns: the turn ledger as text, newest turn first (the Turns
-  // view, T5b, will draw the same data in the pane). Numbers are the API's
+  // /xray-mod-turns: the turn ledger as text, newest turn first (the pane's
+  // Turns tab draws the same data). Numbers are the API's
   // own usage per request; "added" is the tally's estimate (chars÷4).
   on('command.run', { command: 'xray-mod-turns' }, async $ => {
     const list = await read($, turns)
@@ -1346,7 +1354,9 @@ export const register: Register = (on, options) => {
     const snap = await read($, snapshot)
     const shifts = await read($, log)
 
-    if (!snap) return <Text dimColor>Measuring…</Text>
+    // No count yet: one is running, or the last one failed (M4: why, not a
+    // "Measuring…" that never ends).
+    if (!snap) return <Text dimColor>{measureError ? `Couldn't count the window: ${measureError}` : 'Measuring…'}</Text>
 
     const stored = await read($, attribution)
     const { tally } = stored
