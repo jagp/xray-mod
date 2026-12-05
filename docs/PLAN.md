@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 done on feature/skill-viewport (awaiting the owner); T11–T13 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11–T13 next.
 
 ## Overview
 
@@ -491,6 +491,9 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   assumed; that no other user row (a hook's context, a reminder) lands
   between a Skill call's result and its body, which would show as the
   body; the link on a real terminal.
+  Accepted 2026-12-04 (owner: "flag these as pending to check and continue
+  on forward with the merge"): the calls above stand; the live checks stay
+  pending (Todoist "Waiting on Jared" live-check task, item 5).
 - [ ] **T11 · MCP / tools** (S–M). Schema (check whether `$.tool.list()`
   carries it); each call's input and result.
 - [ ] **T12 · Messages** (M). Live transcript viewport, auto-follow.
