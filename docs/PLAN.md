@@ -825,5 +825,5 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
 
 ## Open questions
 
-- Footer `◧ %` button and shift log carry over unchanged (assumed yes).
+- Footer `◧ %` button and shift log carry over unchanged (assumed yes). Answered by the work: the button became the lens pill (T16); the shift log carried over.
 - Settings panel UI: deferred; add a task later or leave out of v2?

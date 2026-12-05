@@ -15,8 +15,9 @@
 // tool results it set off, all of which land before the next request.
 //
 // Pure: each function returns a new list for $.state; unit-tested in
-// ledger.test.ts. Subagent turns are not recorded: they run in windows of
-// their own.
+// ledger.test.ts. Subagent turns are not recorded, and their rows are not
+// in a step's "added": they run in windows of their own (register.tsx's
+// append hook leaves them out of the tally and its running total, T18).
 
 import type { StepUsage, TurnEntry } from '../types'
 import { CHARS_PER_TOKEN } from './contributions'
