@@ -747,7 +747,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   Tested: unit (the label) and harness (a held count shows `⋐∽⋑ context`,
   then `⋐∿⋑ 27%` once it lands; fails with the wave held still). Not
   live-checked: the glyphs in a real terminal and font (OWNER-CHECKS #7).
-- [ ] **T17 · Reveal on hover** (S–M). Anything the pane cuts to fit (a
+- [x] **T17 · Reveal on hover** (S–M). Anything the pane cuts to fit (a
   turn's prompt in the Turns tab, table names, the scrub label, ledger
   lines) shows its full text in a floating box under the pointer while it
   is hovered. Engine-native: the row is a `Box` hover scope holding a
@@ -755,6 +755,34 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   `hover: { display: "flex" }`, so no hook runs (BoxHoverProps). Added
   2026-11-27 at the owner's request. Check terminal and desktop; mobile has
   no pointer, so it keeps the cut text.
+  Done on feature/reveal-on-hover, in two ways:
+  - Inside the lines Clients (the Window table, the Turns tab's lines),
+    where most cut text lives, an engine hover reveal can't reach: a Client
+    draws its own tree. So the Client keeps the hovered row in its own
+    state (`lines-model.ts#hoverAfter`: a buttonless move sets it, a press
+    or leaving clears it) and, when that row hides something
+    (`revealOf`: a `reveal` the line carries, else its own text past the
+    block's edges), lays a bordered box with the whole text over the rows
+    beside it (`revealBox`: under the row, else above, else from the
+    block's top; wrapped, cut with "…" to what the block holds). A table
+    name its column cuts carries the whole name (`table-view.ts#cutName`).
+  - The scrub label, a Text in the pane, uses the engine's own reveal as
+    planned: a hidden absolute Box under it, `hover: { display: "flex" }`.
+  Calls made for the owner:
+  - The reveal is the Client's, not the engine's (BoxHoverProps): a hook
+    runs no more than before, but the Client redraws as the hovered row
+    changes (only then).
+  - A turn's prompt is stored cut (`ledger.ts#promptLabel`), so a turn
+    line reveals what the ledger keeps, not the whole prompt.
+  - A box can't leave its block: in a one- or two-row block there is no
+    room and nothing is revealed.
+  - Mobile and vscode (no Client) keep the cut text, as planned.
+  Tested: unit (hover, what reveals, where the box goes) and harness (a cut
+  skill name revealed on a move, hidden on leaving; fails with the box
+  off). Not tested: the scrub label's reveal beyond its hidden presence.
+  Not live-checked: the box's look and paint over the rows beneath
+  (padded to cover them) in a real terminal and on desktop; the scrub
+  label's engine reveal (OWNER-CHECKS #8).
 
 ## Risks and mitigations
 
