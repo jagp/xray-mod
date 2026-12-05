@@ -1,0 +1,5 @@
+{
+  "name": "xray-mod",
+  "owner": { "name": "Jared Parmenter" },
+  "plugins": [{ "name": "xray-mod", "source": "./", "description": "Stare deeply into your contexts" }]
+}
