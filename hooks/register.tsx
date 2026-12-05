@@ -173,35 +173,40 @@ type Elements = ReturnType<EngineInterface['ui']['resolve']>
 // A ui.scroll hook's input (wheelScrollsViewport, below).
 type WheelInput = Parameters<Hook<'ui.scroll'>>[1]
 
-// One pane's wheel around the viewport `key` drawn in it; both panes'
-// ui.scroll hooks ask this, then pass the tick on (next) unless it is
-// taken. (The engine wants each hook a literal with $ and next used in
-// place, so the shared part is this question, not a hook.)
-//   1. a person's tick whose pointer is over the viewport's body, with
-//      somewhere to scroll to: scroll the viewport and answer true (the hook
-//      then leaves the pane where it is); a document that fits passes it on
-//   2. any other: remember where the pane goes, and answer false
-//   - `bodyTop`: the pane tree row the body starts at, undefined when the
-//     viewport isn't drawn (another tab, no step open)
-//   - the body spans only the rows drawn: fewer than its height for a
-//     short document (viewport-host.ts#bodyRows), none when collapsed
-const wheelScrollsViewport = async (
-  $: EngineInterface,
-  e: WheelInput,
-  key: string,
-  bodyTop: () => Promise<number | undefined>,
-): Promise<boolean> => {
-  const row = e.origin.kind === 'person' ? e.pointer?.row : undefined
-  const top = row === undefined ? undefined : await bodyTop()
-  const isCollapsed = ((await read($, viewports))[key] ?? INITIAL).collapsed
-  const entry = cachedViewport(key)
-  const canScroll = entry !== undefined && entry.layout.rows.length > entry.height // a document that fits can't move
-  if (row !== undefined && top !== undefined && !isCollapsed && canScroll && isOverViewport(paneOffsets[e.requestId] ?? 0, row, top, bodyRows(key))) {
-    await applyToViewport($, key, { type: 'scroll', by: e.by }) //  1
+// A viewport the wheel may scroll: its Client key, and the pane tree row its
+// body starts at (undefined when it isn't drawn: another tab, none open).
+type WheelTarget = { key: string; bodyTop: () => Promise<number | undefined> }
 
-    return true
+// One pane's wheel around the viewports drawn in it; each pane's ui.scroll
+// hook asks this, then passes the tick on (next) unless it is taken. (The
+// engine wants each hook a literal with $ and next used in place, so the
+// shared part is this question, not a hook.)
+//   1. where the pane stands now, read once: the offset its last draw was
+//      at (paneOffsets). Not `e.offset`, which is where the tick would move
+//      the pane (UiScrollInput.offset: "the row it shows now plus `by`")
+//   2. a person's tick whose pointer is over a target's body, with
+//      somewhere to scroll to: scroll that viewport and answer true (the
+//      hook then leaves the pane where it is); a document that fits passes
+//      it on. The body spans only the rows drawn: fewer than its height
+//      for a short document (viewport-host.ts#bodyRows), none when collapsed
+//   3. over none: remember where the pane goes, and answer false
+// Every target is tested against the same pane offset (final review F4: a
+// first miss used to write the moved offset before the second was tested).
+const wheelScrollsViewport = async ($: EngineInterface, e: WheelInput, targets: readonly WheelTarget[]): Promise<boolean> => {
+  const row = e.origin.kind === 'person' ? e.pointer?.row : undefined
+  const paneAt = paneOffsets[e.requestId] ?? 0 //                                     1
+  for (const { key, bodyTop } of row === undefined ? [] : targets) {
+    const top = await bodyTop()
+    const isCollapsed = ((await read($, viewports))[key] ?? INITIAL).collapsed
+    const entry = cachedViewport(key)
+    const canScroll = entry !== undefined && entry.layout.rows.length > entry.height // a document that fits can't move
+    if (top !== undefined && !isCollapsed && canScroll && isOverViewport(paneAt, row as number, top, bodyRows(key))) {
+      await applyToViewport($, key, { type: 'scroll', by: e.by }) //                   2
+
+      return true
+    }
   }
-  paneOffsets[e.requestId] = e.offset //                             2
+  paneOffsets[e.requestId] = e.offset //                                               3
 
   return false
 }
@@ -1060,7 +1065,7 @@ export const register: Register = (on, options) => {
 
   // The wheel reaches the pane, never the Client (wheelScrollsViewport).
   on('ui.scroll', { component: 'Pane', requestId: DEMO_PANE }, async ($, e, next) =>
-    (await wheelScrollsViewport($, e, DEMO_KEY, async () => DEMO_BODY_TOP)) ? {} : next(e),
+    (await wheelScrollsViewport($, e, [{ key: DEMO_KEY, bodyTop: async () => DEMO_BODY_TOP }])) ? {} : next(e),
   )
 
   // Every row on its way into the transcript: let it be stored, then:
@@ -1270,14 +1275,15 @@ export const register: Register = (on, options) => {
   // ui.scroll's contentRows).
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     const view = await read($, tab)
-    if (view === 'turns') return (await wheelScrollsViewport($, e, STEP_KEY, async () => stepBodyTop)) ? {} : next(e)
-    if (view === 'messages') return (await wheelScrollsViewport($, e, MESSAGES_KEY, async () => MESSAGES_BODY_TOP)) ? {} : next(e)
     // The Window tab has two: the open item's (its body top as drawn), then
     // the shift log's, found from the tree's bottom.
-    if (await wheelScrollsViewport($, e, ITEM_KEY, async () => itemBodyTop)) return {}
     const shiftBodyTop = async () => (shiftRowsBelow === undefined ? undefined : e.contentRows - shiftRowsBelow - bodyRows(SHIFT_KEY))
+    const targets: WheelTarget[] =
+      view === 'turns' ? [{ key: STEP_KEY, bodyTop: async () => stepBodyTop }]
+      : view === 'messages' ? [{ key: MESSAGES_KEY, bodyTop: async () => MESSAGES_BODY_TOP }]
+      : [{ key: ITEM_KEY, bodyTop: async () => itemBodyTop }, { key: SHIFT_KEY, bodyTop: shiftBodyTop }]
 
-    return (await wheelScrollsViewport($, e, SHIFT_KEY, shiftBodyTop)) ? {} : next(e)
+    return (await wheelScrollsViewport($, e, targets)) ? {} : next(e)
   })
 
   // The opener (T16): the lens pill, `⋐∿⋑ 71%`, beside the footer's mode
