@@ -663,6 +663,28 @@ const recordRow = ($: EngineInterface, row: AttributionRow, uuid: string | undef
     return { ...stored, ledger: out.ledger, tally: next, lastUuid: uuid ?? lastUuid, total: runningTotal(stored) + added } // 5
   })
 
+// The two details' baselines (T18): stored, or for a snapshot from before
+// them, its own rows as its detail's.
+type Baselines = NonNullable<Snapshot['baselines']>
+const baselinesOf = (previous: Snapshot | null): Baselines =>
+  previous?.baselines ?? (previous ? { [previous.detail]: previous.rows } : {})
+
+// The baselines after a count at `detail` took `rows` (deltas against its
+// own baseline): its own becomes those rows; the other's, where there is
+// one, moves by the same deltas, so the change just logged isn't logged
+// again when the other detail next counts. With no baseline of its own a
+// count logs nothing (its deltas are 0), and the other's stays put.
+export const advanceBaselines = (baselines: Baselines, detail: 'summary' | 'full', rows: readonly Row[]): Baselines => {
+  const other = detail === 'full' ? 'summary' : 'full'
+  const delta = new Map(rows.map(row => [row.name, row.delta]))
+  const theirs = baselines[other]
+
+  return {
+    [detail]: rows.map(row => ({ ...row, delta: 0 })),
+    ...(theirs ? { [other]: theirs.map(row => ({ ...row, tokens: row.tokens + (delta.get(row.name) ?? 0), delta: 0 })) } : {}),
+  }
+}
+
 // Each row's change against `previous`'s rows (none: no change anywhere).
 export const diffRows = (
   rows: Omit<Row, 'delta'>[],
@@ -680,25 +702,22 @@ export const summarize = (rows: Row[]): string =>
     .map(row => `${row.name} ${signed(row.delta)}`)
     .join(', ')
 
-// Log a shift; the log's viewport (T8c) goes back to its top, where the
-// new shift is drawn, so a scrolled log never hides the newest.
-// The log with `shift` added (T18, final review F3): a subagent's step
-// replaces the newest entry when that one is the same agent's last step, so
-// one agent's run is one updating line rather than a dozen that push
-// everything else out of the LOG_SIZE entries kept.
-export const addShift = (list: readonly Shift[], shift: Shift): Shift[] => {
-  const newest = list[list.length - 1]
-  const isFold = shift.agentId !== undefined && newest?.agentId === shift.agentId
+// Does `shift` update the log's newest entry rather than add one (T18, final
+// review F3): a subagent's step following the same agent's last step, so one
+// agent's run is one updating line rather than a dozen that push everything
+// else out of the LOG_SIZE entries kept.
+const isFold = (list: readonly Shift[], shift: Shift): boolean =>
+  shift.agentId !== undefined && list[list.length - 1]?.agentId === shift.agentId
 
-  return (isFold ? [...list.slice(0, -1), shift] : [...list, shift]).slice(-LOG_SIZE)
-}
+// The log with `shift` added, or folded into the newest entry (isFold).
+export const addShift = (list: readonly Shift[], shift: Shift): Shift[] =>
+  (isFold(list, shift) ? [...list.slice(0, -1), shift] : [...list, shift]).slice(-LOG_SIZE)
 
-// Log a shift: added (addShift), and the log's view put back on its newest
-// entry, unless it only updated the entry already there.
+// Log a shift (addShift). A new entry puts the log's viewport (T8c) back at
+// its top, where it is drawn, so a scrolled log never hides the newest; a
+// fold leaves the view where it is.
 const pushShift = async ($: EngineInterface, shift: Shift) => {
-  const list = await read($, log)
-  const isFold = shift.agentId !== undefined && list[list.length - 1]?.agentId === shift.agentId
-  if (!isFold) await update($, viewports, all => ({ ...all, [SHIFT_KEY]: { ...(all[SHIFT_KEY] ?? INITIAL), offset: 0 } }))
+  if (!isFold(await read($, log), shift)) await update($, viewports, all => ({ ...all, [SHIFT_KEY]: { ...(all[SHIFT_KEY] ?? INITIAL), offset: 0 } }))
   await update($, log, entries => addShift(entries, shift))
 }
 
@@ -723,12 +742,13 @@ const measure = async (
   // Diff like against like (T18, final review F3): a summary count and a
   // full one read the same window differently (Checkpoint B: hundreds to
   // thousands of tokens apart), and exact mode alternates them, mid-turn
-  // and at the turn's end. So the snapshot keeps the last rows of the other
-  // detail too (`otherRows`), and a count is diffed against the last of its
-  // own; with none yet, it logs no change.
+  // and at the turn's end. So each detail keeps a baseline of its own
+  // (shiftBaselines), meaning "what has been reported, as this detail
+  // counts it"; a count is diffed against its own, and the deltas it logs
+  // advance the other's too, so a change is reported once.
   const previous = await read($, snapshot)
-  const isSameDetail = previous?.detail === detail
-  const base = isSameDetail ? previous?.rows : previous?.otherRows
+  const baselines = baselinesOf(previous)
+  const base = baselines[detail]
   const rows = diffRows(
     b.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens })),
     base ? { rows: base } : null,
@@ -744,7 +764,7 @@ const measure = async (
     percent: b.percentage,
     autoCompactAt: b.autoCompactThreshold,
     rows,
-    otherRows: isSameDetail ? previous?.otherRows : previous?.rows,
+    baselines: advanceBaselines(baselines, detail, rows),
     // Just what buildTable reads, copied field by field so the stored value
     // stays small: deferred MCP schemas sit outside the window and are dropped,
     // but every server's two names are kept first (mcpServers), loaded or not.
@@ -1262,12 +1282,14 @@ export const register: Register = (on, options) => {
   on('session.compact', async ($, e, next) => {
     const before = e.agentId ? undefined : (await read($, attribution)).tally
     const done = await next(e)
-    if (!e.agentId && e.trigger !== 'precompute' && !('skip' in done) && before) {
+    if (!e.agentId && e.trigger !== 'precompute' && done.skip === undefined && before) {
       await quietly(() => update($, attribution, all => ({ ...all, tally: rebaseTally(all.tally, before) }))) // 1
       forgetViewport(STEP_KEY) // an open step's rows were read before: read it afresh
       forgetViewport(ITEM_KEY) //  so were an open skill's or tool's calls: renumbered from what is kept
       forgetViewport(MESSAGES_KEY) // and the Messages tab's rows
-      enqueue($, 'summary', `compaction (${e.trigger})`, { isForced: true })
+      // counted as the turn's end is (settledDetail), so in exact mode it has
+      // a baseline of its own to show the drop against (re-review F3)
+      enqueue($, settledDetail(), `compaction (${e.trigger})`, { isForced: true })
       later(async () => {
         const completed = (await read($, turns)).filter(turn => turn.durationMs !== undefined).map(turn => turn.turnId)
         await update($, windows, list => sealWindows(list, completed))

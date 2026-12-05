@@ -15,9 +15,10 @@ export type Snapshot = {
   percent: number
   autoCompactAt?: number
   rows: Row[]
-  // The rows the last count of the other detail took (T18): what the next
-  // count of that detail is diffed against. Absent before T18.
-  otherRows?: Row[]
+  // Each detail's baseline (T18): what has been reported, as that detail
+  // counts it; a count is diffed against its own (register.tsx#advanceBaselines).
+  // Absent before T18.
+  baselines?: { summary?: Row[]; full?: Row[] }
   // The breakdown slice the two-column table is built from, kept so the pane
   // rebuilds the table on every redraw without asking the engine to count
   // again (contributions.ts#buildTable). MCP tools: loaded ones only.
