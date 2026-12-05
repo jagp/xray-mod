@@ -1,7 +1,7 @@
 export type Row = {
   name: string
   kind: 'used' | 'free' | 'buffer' | 'deferred'
-  color: string
+  // color: stored before T18 and never read; no longer kept
   tokens: number
   delta: number
 }
@@ -15,6 +15,9 @@ export type Snapshot = {
   percent: number
   autoCompactAt?: number
   rows: Row[]
+  // The rows the last count of the other detail took (T18): what the next
+  // count of that detail is diffed against. Absent before T18.
+  otherRows?: Row[]
   // The breakdown slice the two-column table is built from, kept so the pane
   // rebuilds the table on every redraw without asking the engine to count
   // again (contributions.ts#buildTable). MCP tools: loaded ones only.

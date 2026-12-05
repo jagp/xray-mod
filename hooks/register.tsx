@@ -658,9 +658,10 @@ const recordRow = ($: EngineInterface, row: AttributionRow, uuid: string | undef
     return { ...stored, ledger: out.ledger, tally: next, lastUuid: uuid ?? lastUuid, total: runningTotal(stored) + added } // 5
   })
 
+// Each row's change against `previous`'s rows (none: no change anywhere).
 export const diffRows = (
   rows: Omit<Row, 'delta'>[],
-  previous: Snapshot | null,
+  previous: Pick<Snapshot, 'rows'> | null,
 ): Row[] =>
   rows.map(row => {
     const before = previous?.rows.find(one => one.name === row.name)
@@ -676,9 +677,24 @@ export const summarize = (rows: Row[]): string =>
 
 // Log a shift; the log's viewport (T8c) goes back to its top, where the
 // new shift is drawn, so a scrolled log never hides the newest.
+// The log with `shift` added (T18, final review F3): a subagent's step
+// replaces the newest entry when that one is the same agent's last step, so
+// one agent's run is one updating line rather than a dozen that push
+// everything else out of the LOG_SIZE entries kept.
+export const addShift = (list: readonly Shift[], shift: Shift): Shift[] => {
+  const newest = list[list.length - 1]
+  const isFold = shift.agentId !== undefined && newest?.agentId === shift.agentId
+
+  return (isFold ? [...list.slice(0, -1), shift] : [...list, shift]).slice(-LOG_SIZE)
+}
+
+// Log a shift: added (addShift), and the log's view put back on its newest
+// entry, unless it only updated the entry already there.
 const pushShift = async ($: EngineInterface, shift: Shift) => {
-  await update($, viewports, all => ({ ...all, [SHIFT_KEY]: { ...(all[SHIFT_KEY] ?? INITIAL), offset: 0 } }))
-  await update($, log, list => [...list, shift].slice(-LOG_SIZE))
+  const list = await read($, log)
+  const isFold = shift.agentId !== undefined && list[list.length - 1]?.agentId === shift.agentId
+  if (!isFold) await update($, viewports, all => ({ ...all, [SHIFT_KEY]: { ...(all[SHIFT_KEY] ?? INITIAL), offset: 0 } }))
+  await update($, log, entries => addShift(entries, shift))
 }
 
 // How a measurement is run beyond its detail and cause:
@@ -699,10 +715,18 @@ const measure = async (
   const b = usage.context.breakdown
   if (!b) return
 
+  // Diff like against like (T18, final review F3): a summary count and a
+  // full one read the same window differently (Checkpoint B: hundreds to
+  // thousands of tokens apart), and exact mode alternates them, mid-turn
+  // and at the turn's end. So the snapshot keeps the last rows of the other
+  // detail too (`otherRows`), and a count is diffed against the last of its
+  // own; with none yet, it logs no change.
   const previous = await read($, snapshot)
+  const isSameDetail = previous?.detail === detail
+  const base = isSameDetail ? previous?.rows : previous?.otherRows
   const rows = diffRows(
-    b.categories.map(c => ({ name: c.name, kind: c.kind, color: c.color, tokens: c.tokens })),
-    previous,
+    b.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens })),
+    base ? { rows: base } : null,
   )
 
   const at = await $.clock.now()
@@ -715,6 +739,7 @@ const measure = async (
     percent: b.percentage,
     autoCompactAt: b.autoCompactThreshold,
     rows,
+    otherRows: isSameDetail ? previous?.otherRows : previous?.rows,
     // Just what buildTable reads, copied field by field so the stored value
     // stays small: deferred MCP schemas sit outside the window and are dropped,
     // but every server's two names are kept first (mcpServers), loaded or not.
