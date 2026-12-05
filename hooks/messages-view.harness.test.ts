@@ -54,8 +54,10 @@ const setUp = async ($: Engine, on: On) => {
   }
   // A person's wheel tick over the viewport's body (the pane's head is 4
   // rows, then the viewport's title row: its body starts at row 5).
-  const wheel = (by: number) =>
-    $.ui.scroll({ component: 'Pane', requestId: PANE, offset: 0, by, bodyRows: 40, contentRows: 60, origin: { kind: 'person' }, pointer: { column: 10, row: 8 } })
+  const wheel = async (by: number) => {
+    await $.ui.scroll({ component: 'Pane', requestId: PANE, offset: 0, by, bodyRows: 40, contentRows: 60, origin: { kind: 'person' }, pointer: { column: 10, row: 8 } })
+    await settle() // the redraw its state write starts
+  }
 
   return { ui, call, wheel }
 }
@@ -88,5 +90,29 @@ test('T12 the Messages tab stands at the transcript end as rows land, lets go wh
   await call(13)
   expect(await range(ui)).toMatch(/^\d+–(\d+)\/\1$/)
   expect(JSON.stringify(await ui.drawn())).toContain('out 13')
+  await ui.unmount()
+})
+
+// The viewport Client's visible rows' text, as drawn.
+const shownText = async (ui: Awaited<ReturnType<typeof setUp>>['ui']) => {
+  const client = (await ui.findAll({ type: 'Client' })).find(one => one.key === 'messages')
+  return JSON.stringify((client?.props?.props as { rows: unknown[] } | undefined)?.rows)
+}
+
+test('T12 past a full read, a view scrolled up keeps its text as rows land; back on the tab it follows again', async ($, on) => {
+  const { ui, call, wheel } = await setUp($, on)
+  await ui.press({ key: 'tab-messages' })
+  for (let number = 1; number <= 35; number += 1) await call(number) // 70 rows: more than one read's 60
+  await ui.drawn() // the last landing's draw done, so the wheel scrolls the document it laid out
+  await wheel(-6)
+  const before = await shownText(ui)
+  await call(36) // the oldest row leaves the read; the held document doesn't
+  expect(await shownText(ui)).toBe(before)
+
+  // Away and back: it follows from the end again, with the rows landed since.
+  await ui.press({ key: 'tab-turns' })
+  await ui.press({ key: 'tab-messages' })
+  expect(await range(ui)).toMatch(/^\d+–(\d+)\/\1$/)
+  expect(JSON.stringify(await ui.drawn())).toContain('out 36')
   await ui.unmount()
 })
