@@ -2,6 +2,7 @@
   "name": "xray-mod",
   "version": "0.1.0",
   "description": "Stare deeply into your contexts",
+  "author": { "name": "Jared Parmenter" },
   "types": "./types/index.d.ts",
   "userConfig": {
     "countMode": {
