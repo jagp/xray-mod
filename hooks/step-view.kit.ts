@@ -95,8 +95,8 @@ export const stepViewKit = async ($: Engine, on: On) => {
     $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: paneProps(columns, offset) })
   // A person's wheel tick at a visible pane row, the pane scrolled `offset`.
   const scrollAt = (row: number, by: number, offset = 0) =>
-    $.ui.scroll({
-      component: 'Pane', requestId: PANE, offset, by, bodyRows: 40, contentRows: 60,
+    $.ui.scroll({ // offset: where the tick would move the pane, as the engine sends it (the row shown now plus `by`, clamped)
+      component: 'Pane', requestId: PANE, offset: Math.max(0, offset + by), by, bodyRows: 40, contentRows: 60,
       origin: { kind: 'person' }, pointer: { column: 10, row },
     })
 

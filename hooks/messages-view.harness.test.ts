@@ -55,7 +55,8 @@ const setUp = async ($: Engine, on: On) => {
   // A person's wheel tick over the viewport's body (the pane's head is 4
   // rows, then the viewport's title row: its body starts at row 5).
   const wheel = async (by: number) => {
-    await $.ui.scroll({ component: 'Pane', requestId: PANE, offset: 0, by, bodyRows: 40, contentRows: 60, origin: { kind: 'person' }, pointer: { column: 10, row: 8 } })
+    // offset: where the tick would move the pane, as the engine sends it (the row shown now plus `by`, clamped)
+    await $.ui.scroll({ component: 'Pane', requestId: PANE, offset: Math.max(0, by), by, bodyRows: 40, contentRows: 60, origin: { kind: 'person' }, pointer: { column: 10, row: 8 } })
     await settle() // the redraw its state write starts
   }
 

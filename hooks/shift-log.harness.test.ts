@@ -26,15 +26,22 @@ const setUp = async ($: Engine, on: Parameters<TestBody>[1], count: number, surf
   const kit = await stepViewKit($, on)
   await agentSteps($, 0, count)
   const ui = await kit.mount(surface, 100, offset)
-  // A person's wheel tick at the tree row `row` (pointer rows count from
-  // the top of what the pane shows, so the pane's offset comes off).
-  const tickAt = (row: number) =>
-    $.ui.scroll({
-      component: 'Pane', requestId: PANE, offset, by: 1, bodyRows: 20, contentRows: CONTENT_ROWS,
-      origin: { kind: 'person' }, pointer: { column: 10, row: row - offset },
+  // A person's wheel tick down at the tree row `row`, as the engine sends
+  // it: pointer rows count from the top of what the pane shows (its offset
+  // comes off), and `offset` is where the tick would move the pane (the row
+  // shown now plus `by`). A tick the pane takes moves it a row.
+  let at = offset
+  const tickBy = async (row: number, by: number) => {
+    const before = kit.paneScrolls()
+    await $.ui.scroll({
+      component: 'Pane', requestId: PANE, offset: Math.max(0, at + by), by, bodyRows: 20, contentRows: CONTENT_ROWS,
+      origin: { kind: 'person' }, pointer: { column: 10, row: row - at },
     })
+    if (kit.paneScrolls() > before) at = Math.max(0, at + by)
+  }
+  const tickAt = (row: number) => tickBy(row, 1)
 
-  return { kit, ui, tickAt }
+  return { kit, ui, tickAt, tickBy }
 }
 
 test('T8c the shift log is a viewport of its own, newest first', async ($, on) => {
@@ -85,5 +92,26 @@ test('T8c an empty log says so, with no viewport', async ($, on) => {
   const { ui } = await setUp($, on, 0)
   expect((await ui.findAll({ type: 'Client' })).filter(isViewport)).toHaveLength(0) // the table's lines Clients aside (T8b)
   expect((await ui.findAll({ type: 'Text' })).map(one => one.text).join('\n')).toContain('None yet.')
+  await ui.unmount()
+})
+
+// Final review F4: the engine sends `offset` as where the tick would move
+// the pane; the log's hit test must use where the pane stands. With the pane
+// 5 rows down and the log scrolled a little, each tick goes where it points.
+test('T18 the pane 5 rows down: ticks at the log go to the log, and just above it to the pane, either way', async ($, on) => {
+  const { kit, ui, tickBy } = await setUp($, on, 12, 'terminal', 5)
+  const last = CONTENT_ROWS - 1 // the log's last body row in the tree
+  await tickBy(last - 2, 2) // the log, two lines down
+  expect(await logRange(ui)).toBe('3–8/12')
+  await tickBy(last, 1) //    its last body row, down: the log's
+  expect(await logRange(ui)).toBe('4–9/12')
+  await tickBy(last - 5, -1) // its first body row, up: the log's
+  expect(await logRange(ui)).toBe('3–8/12')
+  await tickBy(last - 2, 3) // the third from its end, down 3: the log's
+  expect(await logRange(ui)).toBe('6–11/12')
+  expect(kit.paneScrolls()).toBe(0)
+  await tickBy(last - 6, 1) // the title row above its body: the pane's
+  expect(kit.paneScrolls()).toBe(1)
+  expect(await logRange(ui)).toBe('6–11/12')
   await ui.unmount()
 })

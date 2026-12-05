@@ -58,7 +58,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
     // (a) a wheel tick over the viewport body scrolls the viewport, not the pane
     const tick = (row: number) =>
       $.ui.scroll({
-        component: 'Pane', requestId: DEMO_PANE, offset: 0, by: 3, bodyRows: 20, contentRows: 46,
+        // offset: where the tick would move the pane, as the engine sends it (the row shown now plus `by`)
+        component: 'Pane', requestId: DEMO_PANE, offset: 3, by: 3, bodyRows: 20, contentRows: 46,
         origin: { kind: 'person' }, pointer: { column: 10, row },
       })
     await tick(BODY_TOP + 2)
