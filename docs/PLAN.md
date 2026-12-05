@@ -652,13 +652,20 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   - `attribution.ts#classify` step 5: the ledger forgets each answered
     call but the last. Kept whole it gained an entry per call of the
     session and was copied on every stored row (O(calls) a row, O(calls²)
-    over a session). Measured (a scratch run, not kept): 40,000 rows
-    through classify and the tally in 153 ms, about 4 µs a row, the ledger
-    one entry at the end.
+    over a session). Measured by review 1 (classify and the tally fold,
+    develop against this branch): 10,000 rows 4,685 ms against 24 ms;
+    40,000 rows 100,734 ms against 64 ms; the ledger 20,000 entries
+    (1.19 MB) against one.
   - `viewport-host.ts#laidOut`: overlapping draws of one document share
     one build (a redraw that starts while the last still awaits its
     transcript read used to read and lay out again), and a forget during a
     build (a compaction, a pick) keeps that build's result out of the cache.
+  - `lines-model.ts#withinLinesBudget`, applied to every tab's lines
+    (`register.tsx#budgeted`): a tab draws its lines up to a 60,000-char
+    budget, then one dim line counting the rest. Review 1 found the pane
+    refused whole, its tabs included and with no way back, past about 820
+    steps in an open turn or about 650 open table rows (the engine's
+    100,000-char tree bound).
   Calls made for the owner:
   - The hook budget stands as it is: the append hook's work is now a few
     µs a row and doesn't grow with the session; a draw's reads are bounded
@@ -669,10 +676,22 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     Both only while open.
   - A ledger stored before T14 in a running session keeps its answered
     calls until the session ends (only new answers are forgotten).
+  - A second result for a call already forgotten would now file under
+    `tool:unknown` and add a call (before: chars on its call's row); no
+    path that sends one is known.
+  - Steps per turn are not capped: the `turns` atom grows with a long
+    turn's steps and is read on every draw (review 1: 6.1 ms a step at 600
+    steps, 9.5 ms at 1,200, in the kit); the lines budget bounds what is
+    drawn, not what is stored.
+  - Past the budget, the rows below the cut (an open viewport too) are not
+    drawn: close a group or a turn to see them.
   Tested: unit (the ledger after 1,000 answered calls, calls in flight,
   late results and handovers still filed; shared builds; a forget
-  mid-build). Not live-checked: the wall time of a 4096-row read in a long
-  session (an open tool or skill row).
+  mid-build; the lines budget) and harness (800 open skills, a 900-step
+  turn: each draws its top and a count, under the bound; both fail with
+  the budget off). Not tested: a build superseded by another id not
+  caching. Not live-checked: the wall time of a 4096-row read in a long
+  session (OWNER-CHECKS #5); how a real terminal shows a refused tree.
 - [ ] **T15 · Shipping prep** (S). README, `marketplace.json`.
 - [ ] **T16 · Footer pill `⋐∿⋑`** (S). Replace the `◧` opener with the lens
   barrel `⋐∿⋑ 71%`; the wave inverts (`∿` ↔ `∽`) while a measurement runs and
