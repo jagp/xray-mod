@@ -500,7 +500,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   and a built-in tool's row open the shared item viewport (T10's), with
   `tool-content.ts#toolDocument` read by `register.tsx#readTools`: the row's
   calls from `$.session.messages()`, newest first, each numbered from the
-  first ever, its input (JSON) and its result as the model read it
+  first the transcript keeps (since its last compaction), its input (JSON) and its result as the model read it
   (`step-content.ts#callSections`, now shared with the step viewport);
   then what each of the row's tools says it does (`$.tool.list()`'s
   description). A call is on the row the tally files it under
@@ -509,9 +509,15 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   while its calls carry the wire form (`mcp__claude_ai_Todoist__…`), so one
   server could stand on two rows; the stored breakdown slice now keeps each
   tool's wire `name` and `contributions.ts#mcpServerNames` maps the calls
-  onto the listed name. The viewport re-reads when the tally's chars,
+  onto the listed name (the table, its shifts and /xray-mod-attribution all
+  read `buildTable`, so all show the listed name). The viewport re-reads when the tally's chars,
   summed over the row's wire names, change (tested: fails on the old key).
   Calls made for the owner:
+  - One server, one row, under the name /mcp lists: a change to the
+    accepted table (its labels) and to the stored contract (`mcpTools[]`
+    gains an optional `name`). Until a server's first tool is in the window
+    and measured, its calls stand under the wire name; then the row takes
+    the listed name, and a viewport open under the old row closes.
   - No schema: the engine gives a plugin none (`ToolInfo.inputSchema` is
     never on a tool the session lists; `tool.describe` carries the
     description alone). The description stands in for it.
@@ -520,16 +526,19 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     (A skill's runs, T10, stay oldest first.)
   - Calls first, the tools' descriptions after them: a server's thirty
     descriptions would otherwise bury its calls.
-  - The main transcript only: a subagent's calls count in the table but
-    sit in its own transcript, so a row can show tokens and "No call in the
-    main transcript." (T13 reads agents' transcripts.)
+  - The main transcript since its last compaction only: a subagent's calls
+    (T13 reads agents' transcripts) and calls before a compaction count in
+    the table but aren't shown, so a row's call count can exceed the
+    viewport's, or show tokens beside "No call in the main transcript."
   - A snapshot stored before T11 has no wire names: a renamed server's past
     window may still show it on two rows.
   Not tested: a past window's tool rows drawing plain (by reading).
   Not live-checked: that `$.tool.list()` lists deferred MCP tools with their
   descriptions; that the breakdown's `mcpTools[].name` is the wire name
   calls carry (the types say so); the look of a long Bash description at
-  the viewport's foot.
+  the viewport's foot; the cost of a busy row (Bash, Read) left open: each
+  call re-reads the transcript and `$.tool.list()` and lays out up to 20
+  whole results again (the layout is bounded only where it is drawn).
 - [ ] **T12 · Messages** (M). Live transcript viewport, auto-follow.
 - [ ] **T13 · Agents** (M). Status, live private transcript
   (`messages({ agentId })`), definition file (best-effort).
