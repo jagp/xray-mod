@@ -124,3 +124,14 @@ test('T18 exact mode alternating summary and full counts logs no shift when noth
   expect(JSON.stringify(await ui.drawn())).not.toMatch(/System prompt [+-]600/) // the table's own row is named so too
   await ui.unmount()
 })
+
+test('T18 a first count that fails says so in the pane, not "Measuring…" for ever', async ($, on) => {
+  on('session.usage', () => ({ deny: 'no usage here' }) as never)
+  on('command.register', () => ({ value: { command: 'xrm' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  await run($, 'xrm')
+  await settle()
+  const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: 'xray-mod', props: { title: 'Context', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as never })
+  expect(JSON.stringify(await ui.drawn())).toContain("Couldn't count the window")
+  await ui.unmount()
+})
