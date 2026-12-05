@@ -616,15 +616,29 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   - An agent's own rows are tallied under what it did (tool:Bash, ...),
     so an open agent row is read again whenever any row lands (the tally's
     total), not only its type's: a busy session re-reads it often (T14).
-  - The engine drops an ended agent's entry soon after; then the row says
-    none is listed, though its calls still count.
+  - The engine drops an ended agent's entry (a teammate's as it ends or
+    seconds after, a subagent's later: how much later is undocumented);
+    then the row says none is listed, though its calls still count.
+  - A teammate spawned with no type is listed as `teammate`, while the
+    tally files its calls under `general-purpose` (attribution.ts#sourceFor):
+    it is on no row's list (settled by the types: review 1).
+  - Each agent's conversation reads oldest first under its status, so a
+    running agent's newest rows are at the section's foot, and past 40 rows
+    the text slides as rows land; `label`, at the top, gives the live gist
+    (QUESTIONS #1: newest first instead?).
+  - The definition is read once per open; only a settings source looks a
+    folder up.
   - No open-file link for the definition (the item viewport's link row):
     the path is only known once read; the viewport names it.
   Tested: unit (paths, order, cut, none) and harness (status, conversation
-  as it grows, definition; fails on the type-only cache key). Not
-  live-checked: `$.agent.list()` `type` matching the breakdown's
-  `agentType` for each kind of agent; a teammate's conversation read; the
-  definition path for a project agent outside the session's folder.
+  as it grows, definition; fails on the type-only cache key; a user agent's
+  file under USERPROFILE with HOME unset, read once per open). Not tested:
+  that agents past AGENTS_SHOWN aren't read. Not live-checked: a type the
+  engine resolves (case, a bare plugin name, a spawn hook's rewrite)
+  against the breakdown's `agentType` (OWNER-CHECKS #4); a teammate's
+  conversation read; where Claude Code finds a project agent's file;
+  how long an ended subagent stays listed; that the read lists the row
+  whose append started it (OWNER-CHECKS #1). Review 1: SHIP-WITH-FIXES.
 
 **Checkpoint C:** full drill-down end to end; human review.
 
