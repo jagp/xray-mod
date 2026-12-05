@@ -36,7 +36,10 @@ export type BreakdownInput = {
   // stored before it was kept.
   mcpServers?: Record<string, string>
   memoryFiles: { path: string; tokens: number }[]
-  agents: { agentType: string; tokens: number }[]
+  // source: where the agent type is defined (projectSettings, userSettings,
+  // plugin, ...), where T13 looks for its definition file; absent in a
+  // snapshot stored before T13.
+  agents: { agentType: string; tokens: number; source?: string }[]
 }
 
 export type Shift = {
@@ -170,7 +173,7 @@ declare module 'claude-code' {
       // its turn and its position in the turn's steps; null for none.
       stepView: { turnId: string; position: number } | null
       // The one table item whose text the Window tab shows in a viewport
-      // (a memory file T9, a skill T10), by its row key; null for none.
+      // (a memory file T9, a skill T10, a tool T11, an agent type T13), by its row key; null for none.
       itemView: string | null
       // Each skill's SKILL.md (or a command's .md), by the skill's name, as
       // the engine named it when it expanded the skill (T10, skill.prompt).
