@@ -530,9 +530,10 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     descriptions would otherwise bury its calls.
   - The main transcript's newest rows only (a read with no arguments: at
     most 4096; whether it lists rows from before a compaction is unknown, so
-    an open viewport is read afresh after one): a subagent's calls (T13
-    reads agents' transcripts) and calls the read no longer lists count in
-    the table but aren't shown, so a row's call count can exceed the
+    an open viewport is read afresh after one): calls the read no longer
+    lists count in the table but aren't shown (a subagent's calls counted
+    too until T18, which corrected that: they are in its own window, not
+    this one), so a row's call count can exceed the
     viewport's, or show tokens beside "No call in the main transcript."
   - A snapshot stored before T11 has no wire names: a renamed server's past
     window may still show it on two rows.
@@ -554,8 +555,8 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   the viewport's foot; the cost of a busy row (Bash, Read) left open: each
   call re-reads the transcript and lays out up to 20 whole results again
   (review 1 measured the layout at 11 ms for 2.2 MB; the read of up to 4096
-  rows is the cost, and a subagent's calls to the same tool re-read too:
-  T14).
+  rows is the cost; T14. Since T18 a subagent's calls no longer re-read
+  it: they aren't tallied).
 - [x] **T12 · Messages** (M). Live transcript viewport, auto-follow.
   Done on feature/messages-viewport: a third tab, Messages, beside Window
   and Turns; its body is one 20-row viewport over the main transcript's
@@ -616,6 +617,9 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   - An agent's own rows are tallied under what it did (tool:Bash, ...),
     so an open agent row is read again whenever any row lands (the tally's
     total), not only its type's: a busy session re-reads it often (T14).
+    Corrected by T18: an agent's own rows are in its own window and no
+    longer tallied (the main table counted them, wrongly); the row reads
+    again on a count of them (`agentRows`) and on the main running total.
   - The engine drops an ended agent's entry (a teammate's as it ends or
     seconds after, a subagent's later: how much later is undocumented);
     then the row says none is listed, though its calls still count.
@@ -673,7 +677,9 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     the newest 4096) and only while that view is open.
   - Not done: a tool row still re-reads when a subagent calls the same
     tool (the tally doesn't tell the loops apart); an agent row on any row.
-    Both only while open.
+    Both only while open. (Superseded by T18: a subagent's rows are no
+    longer tallied, so neither happens; an agent row reads again on its
+    agents' rows and on main-loop rows.)
   - A ledger stored before T14 in a running session keeps its answered
     calls until the session ends (only new answers are forgotten).
   - A second result for a call already forgotten would now file under
@@ -791,7 +797,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   label's engine reveal (OWNER-CHECKS #8).
 
 ### Phase 6: Final review (stands in for Checkpoint C)
-- [ ] **T18 · Final review fixes** (M). A fresh whole-repo review of
+- [x] **T18 · Final review fixes** (M). A fresh whole-repo review of
   develop at c411fe4 (2026-12-05) graded BLOCK; each finding reproduced by
   a probe test. Fix list, each done when its probe passes:
   - F1: a subagent's own rows are tallied into the main window's active
@@ -811,6 +817,32 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     M3 (estimate mode says "exact count"), M4 (a failing first measure stays
     on "Measuring…"), M5 (dead `Row.color`), M6 (stale comments), M7 (atoms
     read on every tab).
+  Done on feature/final-review-fixes:
+  - F1: the append hook tallies main-loop rows only; a subagent's row bumps
+    `attribution.agentRows` (an open agent row's refresh) and is not
+    classified, so the classify ledger is main-only too (the skill-body
+    misfile goes with it). Corrects T11, T13 and T14's records.
+  - F2: on a main compaction that stands, the tally is rebased to what
+    landed since it began (`contributions.ts#rebaseTally`, from the tally
+    read before `next(e)`); the turn ledger diffs `attribution.total`, a
+    running total no compaction rebases (seeded from the tally when an older
+    store lacks it). "Before xray-mod loaded" is now "Untraced earlier rows".
+  - F3: a count is diffed against the last of its own detail (the snapshot
+    keeps `otherRows`); one subagent's steps fold into one log entry
+    (`register.tsx#addShift`, by `Shift.agentId`, kept for that).
+  - F4: `wheelScrollsViewport` takes the pane's viewports as a list, tests
+    each against where the pane stands, and records the tick's offset only
+    when it passes the tick on; the wheel kits send the engine's offset
+    (the row shown plus `by`) and follow the pane when it moves.
+  - M1 (an early return), M2 (door `queue` skipped), M3, M4 (the pane says
+    why a first count failed), M5 (`Row.color` dropped), M6 done.
+  Not done: M7 (the pane reads `turns` and `windows` on every tab; bounded,
+  about 300 KB at most); `Contribution.agentId` is now never set from the
+  tally path (classify still carries it); role-less notice rows still count
+  (the review's M2 second half: no door to tell them by, by reading).
+  Tested: each review probe ported and failing on develop at c411fe4
+  (subagent rows, skill body, compaction, alternating details, the wheel at
+  5 rows down, a failed count), plus unit tests (rebaseTally, addShift).
 
 ## Risks and mitigations
 
