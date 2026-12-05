@@ -103,7 +103,7 @@ export const pointerStep = (
 //   - each line costs its text and press id, plus its row's serialized
 //     shape: LINE_COST as a row inside a lines Client (terminal, desktop);
 //     FALLBACK_LINE_COST where each line is a Button or Text of its own
-//     (mobile, vscode), which weighs about 107 to 125 chars more (review 2)
+//     (mobile, vscode), about 107 to 125 chars beyond its label and key (review 2)
 //   - LINES_BUDGET leaves room under the bound for the pane's head and an
 //     open viewport's slice
 export const LINES_BUDGET = 60_000
