@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { layout } from './viewport-layout'
-import { autocompactText, clockTime, tabLabels, columnBadges, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
+import { autocompactText, clockTime, pillLabel, tabLabels, columnBadges, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 
 test('the active column is never labelled exact', () => {
   expect(columnBadges('exact')).toEqual({ static: 'exact', active: '≈ char÷4' })
@@ -85,4 +85,10 @@ test("the tab labels shorten a tier at a time to keep the tab row one row (T12)"
   expect(tabLabels(37, 12)).toEqual(['Window', 'Turns', 'Messages']) //      10 + 9 + 12 + 2 = 33
   expect(tabLabels(32, 12)).toEqual(['Window', 'Turns', 'Msgs']) //          10 + 9 + 8 + 2 = 29
   expect(tabLabels(10, 12)).toEqual(['Window', 'Turns', 'Msgs'])
+})
+
+test('the footer pill: the lens barrel and the percentage; the wave inverts while measuring (T16)', () => {
+  expect(pillLabel(71, false)).toBe('⋐∿⋑ 71%')
+  expect(pillLabel(71, true)).toBe('⋐∽⋑ 71%')
+  expect(pillLabel(undefined, false)).toBe('⋐∿⋑ context')
 })

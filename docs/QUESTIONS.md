@@ -16,3 +16,4 @@ the default is named so it can be reversed.
 | 7 | T15: installs follow `develop` (no release branch or tag yet). Cut a `main`/release for installs at 0.9? | Left on `develop`. |
 | 8 | T15: two defaults suit your machine: `jumpTarget: claudectl` (needs the tui-dashboard handler, Windows) and `countMode: exact` (a token-count request per schema and memory file each turn end). Keep them as the shipped defaults? | Kept. |
 | 9 | T15: every pushed commit carries your personal email address (already public). Switch future commits to a GitHub noreply address? | Unchanged. |
+| 10 | T16: the plan said the wave "inverts while a measurement runs". Built as one swap (`∽` for the count's length); want an animated flicker instead (a timer redrawing the footer)? | One swap, no timer. |

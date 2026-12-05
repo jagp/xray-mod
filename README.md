@@ -28,7 +28,8 @@ box, then Plugins, Add marketplace with `jagp/xray-mod`, then Add plugin.
 ## Use
 
 - `/xray-mod` (or `/xrm`) opens the pane. The footer also carries a live
-  percentage button that opens it.
+  lens pill, `⋐∿⋑ 71%`, that opens it; its wave turns over (`∽`) while a
+  count is running.
 - **Window** tab: the two-column table, static and active tokens per
   source, every group expandable. A memory file, skill, MCP server,
   built-in tool or agent type opens beneath its row in a scrollable
