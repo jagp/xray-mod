@@ -1,9 +1,9 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Hook, Register, UiOpenResult } from 'claude-code'
+import type { EngineInterface, Hook, Register, SessionMessage, ToolInfo, UiOpenResult } from 'claude-code'
 
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
-import { buildTable } from './contributions'
+import { buildTable, mcpServerNames } from './contributions'
 import { autocompactText, columnBadges, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
@@ -13,6 +13,8 @@ import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, 
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
 import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
 import { skillDocument } from './skill-content'
+import { rowCalls, rowTools, toolDocument, wireNames } from './tool-content'
+import type { ToolGroup } from './tool-content'
 import { documentText, layout, rowText, withinBudget } from './viewport-layout'
 import type { LineRow, ViewDocument } from './viewport-layout'
 import { clampColumn, INITIAL, isOverViewport, titleBar } from './viewport-model'
@@ -394,15 +396,15 @@ const PANE_HEAD_ROWS = 4
 // as the pane draws (undefined: none open): the wheel routing's input.
 let stepBodyTop: number | undefined
 
-// --- The Window tab's item viewport (T9 memory files, T10 skills) -----------
+// --- The Window tab's item viewport (T9 memory, T10 skills, T11 tools) -------
 // One viewport, under the table item row it opens from, over that item's
-// text: a memory file's, read from disk; a skill's runs, read from the
-// transcript. The text lives in the viewport cache (viewport-host.ts),
+// text: a memory file's, read from disk; a skill's runs, or an MCP server's
+// or a built-in tool's calls, read from the transcript. The text lives in the viewport cache (viewport-host.ts),
 // module memory, never in an atom: it can be long.
 const ITEM_KEY = 'item'
 const ITEM_HEIGHT = 12
 // The table groups whose items open a viewport (contributions.ts LABELS keys).
-const OPENS = new Set(['memory', 'skill'])
+const OPENS = new Set(['memory', 'skill', 'mcp', 'tool'])
 // The most of a memory file one read takes; a longer file shows this much
 // and a note (display.ts#memoryDocument). Memory files run a few KiB.
 const MEMORY_READ_BYTES = 256 * 1024
@@ -410,6 +412,10 @@ const MEMORY_READ_BYTES = 256 * 1024
 // as the pane draws (undefined: none drawn): the wheel routing's input, as
 // stepBodyTop is the Turns tab's.
 let itemBodyTop: number | undefined
+// The open tool row's `$.tool.list()`, listed once per open (readTools): the
+// descriptions don't change in a session, and a list runs every plugin's
+// tool.list hooks. Dropped with the viewport's text when a row is picked.
+let itemToolList: ToolInfo[] | undefined
 
 // A memory file's text as a document:
 //   1. its size, to know whether one read takes all of it
@@ -426,24 +432,48 @@ const readMemory = async ($: EngineInterface, path: string): Promise<ViewDocumen
   }
 }
 
-// A skill's runs as a document (skill-content.ts#skillDocument):
-//   1. every row the main transcript keeps (since its last compaction)
-//   2. a read denied or failing: a note
-const readSkill = async ($: EngineInterface, name: string): Promise<ViewDocument> => {
-  const gone = noteDocument(name, "Can't read the transcript.")
+// A document built from the main transcript:
+//   1. its rows, as a read with no arguments lists them: the newest 4096
+//   2. built into the document by `build`
+//   3. a read denied or failing: a note
+const readTranscript = async (
+  $: EngineInterface,
+  title: string,
+  build: (rows: readonly SessionMessage[]) => ViewDocument | Promise<ViewDocument>,
+): Promise<ViewDocument> => {
+  const gone = noteDocument(title, "Can't read the transcript.")
   try {
     const rows = await $.session.messages() //                                   1
 
-    return Array.isArray(rows) ? skillDocument(name, rows) : gone //             2
+    return Array.isArray(rows) ? await build(rows) : gone //                     2
   } catch {
-    return gone
+    return gone //                                                               3
   }
 }
 
+// An MCP server's or a built-in tool's calls as a document
+// (tool-content.ts#toolDocument):
+//   1. the names its calls are filed under (`names`: the row's label, and a
+//      server's wire names: tool-content.ts#wireNames)
+//   2. its calls in the transcript, and what its tools say they do from
+//      `$.tool.list()`; a refused list shows the calls alone
+const readTools = ($: EngineInterface, row: ViewRow, names: ReadonlySet<string>): Promise<ViewDocument> =>
+  readTranscript($, row.label, async rows => {
+    const group = row.groupKey as ToolGroup
+    // 2, listed once per open; a refused list isn't kept, so the next re-read tries again
+    itemToolList ??= await $.tool.list().catch(() => undefined)
+    const listed = itemToolList ?? []
+
+    return toolDocument(row.label, group, rowCalls(rows, group, names), rowTools(listed, group, names))
+  })
+
 // An openable item row's document, by its group: a memory file's text (its
-// path is the row's source), else a skill's runs (its name is the label).
-const readItem = ($: EngineInterface, row: ViewRow): Promise<ViewDocument> =>
-  row.groupKey === 'memory' && row.source ? readMemory($, row.source) : readSkill($, row.label)
+// path is the row's source), a skill's runs (its name is the label), else a
+// tool row's calls (`names`, as readTools takes them).
+const readItem = ($: EngineInterface, row: ViewRow, names: ReadonlySet<string>): Promise<ViewDocument> =>
+  row.groupKey === 'memory' && row.source ? readMemory($, row.source)
+  : row.groupKey === 'skill' ? readTranscript($, row.label, rows => skillDocument(row.label, rows))
+  : readTools($, row, names)
 
 // Where a step ends:
 //   - the next step's start anchor
@@ -580,7 +610,8 @@ const measure = async (
     autoCompactAt: b.autoCompactThreshold,
     rows,
     // Just what buildTable reads, copied field by field so the stored value
-    // stays small: deferred MCP schemas sit outside the window and are dropped.
+    // stays small: deferred MCP schemas sit outside the window and are dropped,
+    // but every server's two names are kept first (mcpServers), loaded or not.
     breakdown: {
       categories: b.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens })),
       skills: b.skills && {
@@ -589,6 +620,7 @@ const measure = async (
       mcpTools: b.mcpTools
         .filter(tool => tool.isLoaded)
         .map(tool => ({ serverName: tool.serverName, tokens: tool.tokens, isLoaded: true })),
+      mcpServers: mcpServerNames(b),
       memoryFiles: b.memoryFiles.map(file => ({ path: file.path, tokens: file.tokens })),
       agents: b.agents.map(agent => ({ agentType: agent.agentType, tokens: agent.tokens })),
     },
@@ -1056,6 +1088,7 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     if (!e.agentId) {
       forgetViewport(STEP_KEY) // an open step's rows were read before: read it afresh
+      forgetViewport(ITEM_KEY) //  so were an open skill's or tool's calls: renumbered from what is kept
       enqueue($, 'summary', `compaction (${e.trigger})`, { isForced: true })
       later(async () => {
         const completed = (await read($, turns)).filter(turn => turn.durationMs !== undefined).map(turn => turn.turnId)
@@ -1067,7 +1100,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   // The main pane's wheel: on the Turns tab the open step viewport (its body
-  // top as drawn), on the Window tab the open item's (a memory file, a skill), then the shift
+  // top as drawn), on the Window tab the open item's (a memory file, a skill, a tool), then the shift
   // log (its body the tree's last rows, above any fallback buttons:
   // ui.scroll's contentRows).
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
@@ -1117,9 +1150,10 @@ export const register: Register = (on, options) => {
   //          fallback's Button); either flips the group's open state in the
   //          `expanded` atom, and that write redraws the pane
   //        - items show under an open group; in the live window a memory
-  //          file's or a skill's is pressable too, and opens its text in a
-  //          viewport beneath it (`itemView`, readItem: T9 the file, T10 the
-  //          skill's runs), with a link under that which opens its file
+  //          file's, a skill's, an MCP server's or a built-in tool's is
+  //          pressable too, and opens its text in a viewport beneath it
+  //          (`itemView`, readItem: T9 the file, T10 the skill's runs, T11
+  //          the tool's calls), with a link under that which opens its file
   //          itself when there is one (terminal only; display.ts#resolveHref,
   //          per jumpTarget); the sum line closes the table
   //   4. deferred rows: counted, but outside the window; the table's last lines
@@ -1160,7 +1194,7 @@ export const register: Register = (on, options) => {
     const scrubTo = (turnId: string | null) => update($, scrub, () => turnId)
     const toggle = (key: string) => update($, expanded, all => ({ ...all, [key]: !all[key] }))
 
-    // An item's row (a memory file, a skill) opens (or closes) its text in a
+    // An item's row (a memory file, a skill, a tool) opens (or closes) its text in a
     // viewport beneath it; one item at a time, kept in the `itemView` atom by
     // the row's key. As a step does (pickStep), a pick puts the viewport's
     // scroll and collapse back to the start and drops the cached text, so a
@@ -1169,18 +1203,23 @@ export const register: Register = (on, options) => {
     const files = await read($, skillFiles)
     const pickItem = async (key: string) => {
       forgetViewport(ITEM_KEY)
+      itemToolList = undefined
       await update($, viewports, all => ({ ...all, [ITEM_KEY]: INITIAL }))
       await update($, itemView, () => (openItem === key ? null : key))
     }
     // The open item's viewport, its text read (readItem) only when what it
     // shows can have changed, or the width does (viewport-host.ts):
     //   - its static count (a memory file counted anew)
-    //   - its raw tally chars (a skill run again: its call, result and body
-    //     land in the tally as they are stored). Not the row's active
-    //     number: that is scaled to Messages, which moves every measure
+    //   - its raw tally chars (a skill run again, a tool called: its call,
+    //     result and body land in the tally as they are stored), summed over
+    //     the names it is filed under (an MCP server's wire names:
+    //     tool-content.ts#wireNames). Not the row's active number: that is
+    //     scaled to Messages, which moves every measure
+    const servers = mcpServerNames(snap.breakdown)
     const itemViewport = async (row: ViewRow) => {
-      const chars = tally[`${row.groupKey}:${row.label}`]?.chars ?? 0
-      const entry = await laidOut(ITEM_KEY, `${row.key}/${row.static}/${chars}`, columns, ITEM_HEIGHT, () => readItem($, row))
+      const names = wireNames(row.groupKey, row.label, servers)
+      const chars = [...names].reduce((sum, name) => sum + (tally[`${row.groupKey}:${name}`]?.chars ?? 0), 0)
+      const entry = await laidOut(ITEM_KEY, `${row.key}/${row.static}/${chars}`, columns, ITEM_HEIGHT, () => readItem($, row, names))
       const state = (await read($, viewports))[ITEM_KEY] ?? INITIAL
 
       return drawViewport($, elements, e.surface, ITEM_KEY, sliceProps(entry, state), columns)
@@ -1189,7 +1228,7 @@ export const register: Register = (on, options) => {
     // One table row as items (drawBlocks draws them):
     //   1. a group with items, or a closing row: a line whose press flips
     //      the group (its id is the row's key, the fallback Button's key)
-    //   2. a memory file or a skill in the live window: a line (it pans with
+    //   2. a memory file, a skill or a tool in the live window: a line (it pans with
     //      the table) whose press opens its text beneath it; open, the
     //      viewport follows, then on the terminal, when the item has a file
     //      (a memory file's path; a skill's SKILL.md once it has run:
@@ -1210,7 +1249,7 @@ export const register: Register = (on, options) => {
       if (!isOpenable || past) return [{ line }] //                                     3
       linePresses.set(row.key, () => pickItem(row.key)) //                              2
       if (openItem !== row.key) return [{ line: { ...line, press: row.key } }]
-      const file = row.groupKey === 'memory' ? row.source : files[row.label]
+      const file = row.groupKey === 'memory' ? row.source : row.groupKey === 'skill' ? files[row.label] : undefined // a tool has no file
 
       return [
         { line: { ...line, press: row.key } },

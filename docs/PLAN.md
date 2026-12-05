@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11–T13 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
 
 ## Overview
 
@@ -494,8 +494,68 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   Accepted 2026-12-04 (owner: "flag these as pending to check and continue
   on forward with the merge"): the calls above stand; the live checks stay
   pending (Todoist "Waiting on Jared" live-check task, item 5).
-- [ ] **T11 · MCP / tools** (S–M). Schema (check whether `$.tool.list()`
+- [x] **T11 · MCP / tools** (S–M). Schema (check whether `$.tool.list()`
   carries it); each call's input and result.
+  Done (feature/mcp-tools-viewport): in the live window an MCP server's row
+  and a built-in tool's row open the shared item viewport (T10's), with
+  `tool-content.ts#toolDocument` read by `register.tsx#readTools`: the row's
+  calls from `$.session.messages()`, newest first, each numbered from the
+  oldest a no-argument read lists (the newest 4096 rows), its input (JSON) and its result as the model read it
+  (`step-content.ts#callSections`, now shared with the step viewport);
+  then what each of the row's tools says it does (`$.tool.list()`'s
+  description). A call is on the row the tally files it under
+  (`attribution.ts#sourceFor`), so viewport and table agree. Fixed on the
+  way: the breakdown names a server as /mcp lists it (`claude.ai Todoist`)
+  while its calls carry the wire form (`mcp__claude_ai_Todoist__…`), so one
+  server could stand on two rows; the stored breakdown slice now keeps each
+  server's two names (`mcpServers`, mapped from every tool, loaded or not:
+  review 1) and `contributions.ts#mcpServerNames` maps the calls onto the
+  listed name (the table, its shifts and /xray-mod-attribution all
+  read `buildTable`, so all show the listed name). The viewport re-reads when the tally's chars,
+  summed over the row's wire names, change (tested: fails on the old key).
+  Calls made for the owner:
+  - One server, one row, under the name /mcp lists: a change to the
+    accepted table (its labels) and to the stored contract (the breakdown
+    gains an optional `mcpServers` map). Until the first measure after a
+    server connects, its calls stand under the wire name; then the row takes
+    the listed name, and a viewport open under the old row closes.
+  - No schema: the engine gives a plugin none (`ToolInfo.inputSchema` is
+    never on a tool the session lists; `tool.describe` carries the
+    description alone). The description stands in for it.
+  - Newest call first, at most 20 (`CALLS_SHOWN`), and a line counting the
+    older ones: a busy built-in runs to hundreds of calls, each result whole.
+    (A skill's runs, T10, stay oldest first.) A call landing while an
+    older one is read pushes the text down under the reader.
+  - Calls first, the tools' descriptions after them: a server's thirty
+    descriptions would otherwise bury its calls.
+  - The main transcript's newest rows only (a read with no arguments: at
+    most 4096; whether it lists rows from before a compaction is unknown, so
+    an open viewport is read afresh after one): a subagent's calls (T13
+    reads agents' transcripts) and calls the read no longer lists count in
+    the table but aren't shown, so a row's call count can exceed the
+    viewport's, or show tokens beside "No call in the main transcript."
+  - A snapshot stored before T11 has no wire names: a renamed server's past
+    window may still show it on two rows.
+  - A result with no text (a screenshot-only MCP result) adds no chars, so
+    the viewport isn't re-read and its newest call keeps "(no result yet)"
+    until the next call or a reopen.
+  Review 1 (2026-12-05, SHIP-WITH-FIXES): the server map is kept from every
+  tool (a deferred server's calls named as the pane and command agree);
+  `$.tool.list()` once per open; the item viewport forgotten on compaction.
+  Review 2: a harness case pins the deferred server's mapping (fails when
+  the map is built from loaded tools only); a refused tool list isn't kept.
+  Not tested: a past window's tool rows drawing plain (by reading); the
+  item viewport forgotten on compaction; the tool list dropped on a pick;
+  a refused tool list tried again. Review 3: SHIP.
+  Not live-checked: that `$.tool.list()` lists deferred MCP tools with their
+  descriptions (the types lean yes); that a redraw's read already lists the
+  row whose append started it (else an open viewport stays a call behind:
+  OWNER-CHECKS); the look of a long Bash description at
+  the viewport's foot; the cost of a busy row (Bash, Read) left open: each
+  call re-reads the transcript and lays out up to 20 whole results again
+  (review 1 measured the layout at 11 ms for 2.2 MB; the read of up to 4096
+  rows is the cost, and a subagent's calls to the same tool re-read too:
+  T14).
 - [ ] **T12 · Messages** (M). Live transcript viewport, auto-follow.
 - [ ] **T13 · Agents** (M). Status, live private transcript
   (`messages({ agentId })`), definition file (best-effort).

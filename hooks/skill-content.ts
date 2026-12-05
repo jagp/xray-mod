@@ -11,7 +11,7 @@
 //     way): the k-th Skill call of an assistant row takes the k-th text row
 //     after it, before the next assistant row
 //
-// Read with $.session.messages() in register.tsx#readSkill; a `/name` the
+// Read with $.session.messages() in register.tsx#readTranscript (readItem); a `/name` the
 // person typed has no Skill call, so its body isn't found here.
 //
 // Pure: no engine calls, unit-tested in skill-content.test.ts.

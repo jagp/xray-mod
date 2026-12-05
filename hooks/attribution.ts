@@ -73,11 +73,17 @@ export const sourceFor = (
 ): { source: Source; item: string } => {
   if (tool === 'Skill') return { source: 'skill', item: String(input.skill ?? 'unknown') }
   if (tool === 'Agent') return { source: 'agent', item: String(input.subagent_type ?? 'general-purpose') }
-  const mcp = /^mcp__(.+?)__/.exec(tool)
-  if (mcp) return { source: 'mcp', item: mcp[1] ?? tool }
+  const server = mcpServerOf(tool)
+  if (server) return { source: 'mcp', item: server }
 
   return { source: 'tool', item: tool }
 }
+
+// The server part of an MCP tool's wire name (mcp__<server>__<tool>), or
+// undefined for any other tool. The wire form, not /mcp's: a server listed
+// as "claude.ai Todoist" calls as mcp__claude_ai_Todoist__… (the table maps
+// one to the other: contributions.ts#mcpServerNames).
+export const mcpServerOf = (tool: string): string | undefined => /^mcp__(.+?)__/.exec(tool)?.[1]
 
 // --- Flattening -------------------------------------------------------------
 
