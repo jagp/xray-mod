@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { LINE_COST, maxColumnOf, pointerStep, shownText, withinLinesBudget } from './lines-model'
+import { hoverAfter, LINE_COST, maxColumnOf, pointerStep, revealBox, revealOf, shownText, withinLinesBudget } from './lines-model'
 import { keyToPan, PAN_STEP } from './viewport-model'
 
 // Two lines in a 10-column block: the title is 25 long, so the lines pan up to 15.
@@ -98,4 +98,27 @@ test('lines past the size budget are left out, counted in one dim line (T14)', (
   expect(cut.slice(0, 4)).toEqual(lines.slice(0, 4))
   expect(cut[4]).toMatchObject({ dim: true, text: expect.stringContaining('6 more lines not drawn') })
   expect(cut).toHaveLength(5)
+})
+
+test('the hovered row follows a buttonless move; leaving or pressing clears it (T17)', () => {
+  expect(hoverAfter(undefined, { type: 'move', y: 3 })).toBe(3)
+  expect(hoverAfter(3, { type: 'move', y: 3, button: 'left' })).toBe(3) // a drag: unchanged
+  expect(hoverAfter(3, { type: 'down', y: 3, button: 'left' })).toBeUndefined()
+  expect(hoverAfter(3, { type: 'leave', y: 3 })).toBeUndefined()
+  expect(hoverAfter(3, { type: 'enter', y: 1 })).toBe(3)
+})
+
+test('a line reveals what is cut: its own reveal, else its text past the edges (T17)', () => {
+  expect(revealOf({ text: '  · plugin-autho  1.2k', reveal: 'plugin-authoring' }, 0, 80)).toBe('plugin-authoring')
+  expect(revealOf({ text: 'short' }, 0, 80)).toBeUndefined() //                 all of it shows
+  expect(revealOf({ text: 'x'.repeat(90) }, 0, 80)).toBe('x'.repeat(90)) //     past the right edge
+  expect(revealOf({ text: 'a turn title' }, 4, 80)).toBe('a turn title') //      panned past its start
+  expect(revealOf(undefined, 0, 80)).toBeUndefined()
+})
+
+test('the reveal box sits under the row, else above it, wrapped to its inner width (T17)', () => {
+  expect(revealBox('abcdefghij', 0, 10, 7)).toEqual({ top: 1, lines: ['abcde', 'fghij'] }) // inner 5
+  expect(revealBox('abcdefghij', 8, 10, 7)).toEqual({ top: 4, lines: ['abcde', 'fghij'] }) // no room under: above
+  expect(revealBox('abcdefghijklmno', 1, 4, 7)).toEqual({ top: 0, lines: ['abcde', 'fghi…'] }) // too short: what fits
+  expect(revealBox('abc', 0, 2, 7)).toBeUndefined() //                                          no room for a box
 })
