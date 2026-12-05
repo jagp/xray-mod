@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; T14 shipped (review 3: SHIP) and merged; T15 shipped (review 2: SHIP) and merged; T16 shipped (review 1: SHIP) and merged; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; T14 shipped (review 3: SHIP) and merged; T15 shipped (review 2: SHIP) and merged; T16 shipped (review 1: SHIP) and merged; T17 shipped (review 2: SHIP) and merged; the plan is done, a whole-repo review standing in for Checkpoint C; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md; T12–T17 next.
 
 ## Overview
 
@@ -784,7 +784,8 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     path (QUESTIONS #11).
   Tested: unit (hover, what reveals, where the box goes, a reveal's cost)
   and harness (a cut skill name revealed on a move, hidden on leaving;
-  900 long cut names under 70K of props; each fails with its fix off). Not tested: the scrub label's reveal beyond its hidden presence.
+  900 long cut names under 70K of props; each fails with its fix off).
+  Review 2: SHIP. Not tested: the scrub label's reveal beyond its hidden presence.
   Not live-checked: the box's look and paint over the rows beneath
   (padded to cover them) in a real terminal and on desktop; the scrub
   label's engine reveal (OWNER-CHECKS #8).
