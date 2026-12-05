@@ -92,3 +92,29 @@ export const pointerStep = (
 
   return {}
 }
+
+// --- The lines' size budget (T14) ------------------------------------------
+// Every pane tree the engine draws is held to 100,000 characters serialized
+// (and a Client's props to as many), or the whole draw is refused and the
+// pane shows nothing, its tab buttons included. A tab's lines grow with what
+// is open: an open turn's steps (unbounded within a turn), an open group's
+// items (with what is installed). So the lines a tab draws stop at a budget,
+// and one dim line counts the rest:
+//   - each line costs its text and press id, plus LINE_COST for the row's
+//     serialized shape (keys, quotes, flags)
+//   - LINES_BUDGET leaves room under the bound for the pane's head and an
+//     open viewport's slice
+export const LINES_BUDGET = 60_000
+export const LINE_COST = 48
+
+// The lines that fit the budget, in order, then (when some didn't) a dim line
+// counting the rest. Lines past the first that doesn't fit are all left out,
+// so what shows is the top of the tab, unbroken.
+export const withinLinesBudget = (lines: readonly LineSpec[], budget = LINES_BUDGET): LineSpec[] => {
+  let spent = 0
+  const fits = lines.findIndex(line => (spent += line.text.length + (line.press?.length ?? 0) + LINE_COST) > budget)
+  if (fits === -1) return [...lines]
+  const left = lines.length - fits
+
+  return [...lines.slice(0, fits), { text: `… ${left} more line${left === 1 ? '' : 's'} not drawn: the pane's size limit (close a group or a turn)`, dim: true }]
+}
