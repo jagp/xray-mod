@@ -156,7 +156,11 @@ declare module 'claude-code' {
       snapshot: Shaped<Snapshot | null>
       log: Shift[]
       // lastUuid: the newest row session.append stored, the ledger's anchor (T6).
-      attribution: { ledger: Ledger; tally: Record<string, Tally>; lastUuid?: string }
+      // total: every char the main loop's rows ever added, never rebased (the
+      // turn ledger diffs it: a compaction rebases the tally, not this);
+      // agentRows: how many rows subagents' own loops stored, which the tally
+      // leaves out (T18). Both absent in what was stored before T18.
+      attribution: { ledger: Ledger; tally: Record<string, Tally>; lastUuid?: string; total?: number; agentRows?: number }
       viewports: Record<string, ViewportState>
       // Which table rows are open in the pane, keyed by contributions.ts Node.key.
       expanded: Record<string, boolean>

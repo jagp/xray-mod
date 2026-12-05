@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Tally } from '../types'
-import { buildTable, reconcile } from './contributions'
+import { buildTable, rebaseTally, reconcile } from './contributions'
 import type { BreakdownInput, Node } from './contributions'
 
 // A window shaped like /context's: 100k used, of which Messages is 40k.
@@ -102,4 +102,11 @@ test('conversation rows are named by source, without repeating a word', () => {
   const labels = node(buildTable(BREAKDOWN, tally([['prompt', 'prompt', 40], ['other', 'command', 40]])).nodes, 'conversation')
     ?.children.map(child => child.label)
   expect(labels?.sort()).toEqual(['other command', 'prompt'])
+})
+
+test('a compaction rebases the tally to what landed since it began (T18)', () => {
+  const entry = (chars: number, calls: number) => ({ source: 'tool' as const, item: 'Read', chars, calls, isInferred: false })
+  const before = { 'tool:Read': entry(800, 2), 'tool:Bash': { ...entry(400, 1), item: 'Bash' } }
+  const now = { 'tool:Read': entry(1_200, 3), 'tool:Bash': { ...entry(400, 1), item: 'Bash' }, 'other:compaction': { ...entry(60, 0), source: 'other' as const, item: 'compaction' } }
+  expect(rebaseTally(now, before)).toEqual({ 'tool:Read': entry(400, 1), 'other:compaction': { ...entry(60, 0), source: 'other', item: 'compaction' } })
 })
