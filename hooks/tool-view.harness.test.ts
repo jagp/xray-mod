@@ -24,7 +24,11 @@ const BREAKDOWN = {
     { name: 'System prompt', kind: 'used', color: 'x', tokens: 3_000 },
     { name: 'Messages', kind: 'used', color: 'x', tokens: 50_000 },
   ],
-  mcpTools: [{ name: FIND, serverName: SERVER, tokens: 400, isLoaded: true }],
+  mcpTools: [
+    { name: FIND, serverName: SERVER, tokens: 400, isLoaded: true },
+    // A server none of whose tools is loaded (deferred): measure must map it too.
+    { name: 'mcp__linear__create', serverName: 'Linear', tokens: 300, isLoaded: false },
+  ],
   memoryFiles: [], agents: [],
 }
 const LISTED: ToolInfo[] = [
@@ -108,5 +112,14 @@ test("T11 a built-in tool's row opens its calls; a refused tool list shows the c
   expect(drawn).toContain('call 1 · input')
   expect(drawn).toContain('git status')
   expect(drawn).not.toContain('Runs a shell command.')
+  await ui.unmount()
+})
+
+test("T11 a server with no loaded tool still takes its /mcp name (measure maps every tool's server)", async ($, on) => {
+  const { ui, call } = await setUp($, on)
+  await call('l1', 'mcp__linear__create', { title: 'x' }, 'created')
+  await pressRow(ui, 'mcp')
+  await pressRow(ui, 'mcp/Linear') // under its wire name ("linear") this row would not exist
+  expect(await everything(ui)).toContain('call 1 · create · input')
   await ui.unmount()
 })
