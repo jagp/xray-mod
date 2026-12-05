@@ -716,6 +716,13 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   - Not registered in the owner's central marketplace (marketplace-register):
     the stop line was "ready to be added".
   - `/xray-mod-viewport-demo` (the T1 spike) still registers (QUESTIONS #3).
+  - The README gives no version number until the owner's release.
+  The install works once develop holding marketplace.json is pushed (at
+  T15's merge). Verified: both manifests by `claude plugin validate`; the
+  CLI's `--marketplace` flag by its help. Not live-checked: an install
+  from the public repo by each route (the `/plugin install` line typed in
+  a session and its prompts, the shell line, the desktop app's steps:
+  OWNER-CHECKS #6). Review 1: SHIP-WITH-FIXES.
 - [ ] **T16 · Footer pill `⋐∿⋑`** (S). Replace the `◧` opener with the lens
   barrel `⋐∿⋑ 71%`; the wave inverts (`∿` ↔ `∽`) while a measurement runs and
   holds still when settled. Check the glyphs render in a real terminal.

@@ -11,4 +11,8 @@ the default is named so it can be reversed.
 | 2 | T15: which license? `claude plugin validate` warns the plugin directory requires a LICENSE file or an SPDX `license` in plugin.json. | None added: a license is the owner's choice. |
 | 3 | T15: keep `/xray-mod-viewport-demo`, the T1 spike's 500-line demo pane, in the shipped plugin? | Kept (removals are decided one item at a time). |
 | 4 | T15: bump the version to 0.9.0 now, or at the owner's test release? | Left at 0.1.0; the owner said "we'll mark it 0.9.x". |
-| 5 | T15: register xray-mod in the central marketplace (the marketplace-register skill) as part of 0.9? | Not done: the run stopped at "ready to be added". The repo already installs on its own (`--marketplace jagp/xray-mod`). |
+| 5 | T15: register xray-mod in the central marketplace (the marketplace-register skill) as part of 0.9? | Not done: the run stopped at "ready to be added". The repo installs on its own (`--marketplace jagp/xray-mod`) once `develop` with T15 is pushed (it is, at T15's merge). |
+| 6 | T15: `source: "./"` ships the whole repository with every install, `docs/PLAN.md` (your quotes, the review history), the review lists and 34 test files included. Keep, or move the plugin into a subfolder (or prune what ships)? | Kept: the whole repo ships. |
+| 7 | T15: installs follow `develop` (no release branch or tag yet). Cut a `main`/release for installs at 0.9? | Left on `develop`. |
+| 8 | T15: two defaults suit your machine: `jumpTarget: claudectl` (needs the tui-dashboard handler, Windows) and `countMode: exact` (a token-count request per schema and memory file each turn end). Keep them as the shipped defaults? | Kept. |
+| 9 | T15: every pushed commit carries your personal email address (already public). Switch future commits to a GitHub noreply address? | Unchanged. |
