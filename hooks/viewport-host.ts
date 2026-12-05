@@ -29,9 +29,19 @@ export type Laid = {
 }
 
 const laid = new Map<string, Laid>()
+// Builds under way, by key (T14): draws overlap (a redraw starts while the
+// last still awaits its transcript read), and each would read and lay out
+// the same document. A draw asking for what is already being built waits on
+// that build instead.
+type Build = { at: string; entry?: Promise<Laid> }
+const building = new Map<string, Build>()
 
-// The viewport `key`'s laid-out document: the cached one when its id and
-// width still match, else `build()` laid out and cached.
+// The viewport `key`'s laid-out document:
+//   1. the cached one when its id, width and height still match
+//   2. the one being built for the same, when a draw is already at it
+//   3. else `build()` laid out, and cached unless the viewport was
+//      forgotten (or another build started) while it was read: a
+//      compaction's forget must not be undone by a read from before it
 export const laidOut = async (
   key: string,
   id: string,
@@ -40,13 +50,24 @@ export const laidOut = async (
   build: () => ViewDocument | Promise<ViewDocument>,
 ): Promise<Laid> => {
   const hit = laid.get(key)
-  if (hit && hit.id === id && hit.width === width && hit.height === height) return hit
-  const document = await build()
-  const text = documentText(document)
-  const entry = { id, width, height, title: document.title, document, layout: layout(document, width), text, lineCount: text.split('\n').length }
-  laid.set(key, entry)
-
-  return entry
+  if (hit && hit.id === id && hit.width === width && hit.height === height) return hit //   1
+  const at = `${id}\u0000${width}\u0000${height}`
+  const pending = building.get(key)
+  if (pending?.at === at && pending.entry) return pending.entry //                           2
+  const mine: Build = { at } //                                                              3
+  building.set(key, mine)
+  mine.entry = (async () => {
+    const document = await build()
+    const text = documentText(document)
+    const done = { id, width, height, title: document.title, document, layout: layout(document, width), text, lineCount: text.split('\n').length }
+    if (building.get(key) === mine) laid.set(key, done)
+    return done
+  })()
+  try {
+    return await mine.entry
+  } finally {
+    if (building.get(key) === mine) building.delete(key)
+  }
 }
 
 export const cachedViewport = (key: string): Laid | undefined => laid.get(key)
@@ -62,6 +83,7 @@ export const bodyRows = (key: string): number => {
 
 export const forgetViewport = (key: string): void => {
   laid.delete(key)
+  building.delete(key) // a build under way neither caches nor is waited on
 }
 
 // The furthest a viewport pans: its widest whole line (a cut row's

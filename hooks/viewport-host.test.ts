@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { laidOut, nextState, sliceProps } from './viewport-host'
+import { cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
 
 // A code section with one line too wide for 20 columns, then a wrapped one:
 // panning shifts the cut line and leaves the wrapped text where it is.
@@ -24,4 +24,24 @@ test('the slice shows each cut line from the panned column; wrapped rows stay pu
   expect(at(999).column).toBe(WIDE.length - textWidth)
   // A pan intent lands inside the same range.
   expect(nextState(entry, { offset: 0, collapsed: false }, { type: 'pan', to: 999 }).column).toBe(WIDE.length - textWidth)
+})
+
+test('overlapping draws of one document share its build; a forget mid-build caches nothing (T14)', async () => {
+  let builds = 0
+  let release = () => {}
+  const slow = () => {
+    builds += 1
+    return new Promise<typeof DOCUMENT>(done => (release = () => done(DOCUMENT)))
+  }
+  const first = laidOut('shared', 'a', 20, 10, slow)
+  const second = laidOut('shared', 'a', 20, 10, slow) // a redraw while the read is out
+  release()
+  expect(await second).toBe(await first)
+  expect(builds).toBe(1)
+
+  const stale = laidOut('forgot', 'a', 20, 10, slow) // read before a compaction ...
+  forgetViewport('forgot') //                            ... which forgets the viewport
+  release()
+  await stale
+  expect(cachedViewport('forgot')).toBeUndefined() // the old read isn't kept
 })
