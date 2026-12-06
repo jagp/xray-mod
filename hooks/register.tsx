@@ -3,7 +3,7 @@ import type { EngineInterface, Hook, Register, SessionMessage, ToolInfo, UiOpenR
 
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
-import { buildTable, mcpServerNames } from './contributions'
+import { buildTable, mcpServerNames, rebaseTally } from './contributions'
 import { autocompactText, columnBadges, pillLabel, tabLabels, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
 import type { Row as AttributionRow } from './attribution'
@@ -70,9 +70,15 @@ const linesPan = atom({ plugin: 'xray-mod', key: 'linesPan' } as const, 0)
 const tablePan = atom({ plugin: 'xray-mod', key: 'tablePan' } as const, 0)
 const labelWidth = atom({ plugin: 'xray-mod', key: 'labelWidth' } as const, null)
 
-// The tally's total size in chars: what the ledger diffs to find what a step added.
+// The tally's total size in chars.
 const totalChars = (tally: Readonly<Record<string, { chars: number }>>): number =>
   Object.values(tally).reduce((sum, entry) => sum + entry.chars, 0)
+// What the turn ledger diffs to find what a step added (T18): every char
+// the main loop ever added, which a compaction's rebase of the tally leaves
+// alone (else a step across it would add a negative amount); seeded from the
+// tally where an older store has no total.
+const runningTotal = (stored: { tally: Readonly<Record<string, { chars: number }>>; total?: number }): number =>
+  stored.total ?? totalChars(stored.tally)
 
 // Run an observer's work (a clock read, a tally read, a ledger or log write)
 // and swallow any failure, so it can never fail the turn or the model request
@@ -167,35 +173,40 @@ type Elements = ReturnType<EngineInterface['ui']['resolve']>
 // A ui.scroll hook's input (wheelScrollsViewport, below).
 type WheelInput = Parameters<Hook<'ui.scroll'>>[1]
 
-// One pane's wheel around the viewport `key` drawn in it; both panes'
-// ui.scroll hooks ask this, then pass the tick on (next) unless it is
-// taken. (The engine wants each hook a literal with $ and next used in
-// place, so the shared part is this question, not a hook.)
-//   1. a person's tick whose pointer is over the viewport's body, with
-//      somewhere to scroll to: scroll the viewport and answer true (the hook
-//      then leaves the pane where it is); a document that fits passes it on
-//   2. any other: remember where the pane goes, and answer false
-//   - `bodyTop`: the pane tree row the body starts at, undefined when the
-//     viewport isn't drawn (another tab, no step open)
-//   - the body spans only the rows drawn: fewer than its height for a
-//     short document (viewport-host.ts#bodyRows), none when collapsed
-const wheelScrollsViewport = async (
-  $: EngineInterface,
-  e: WheelInput,
-  key: string,
-  bodyTop: () => Promise<number | undefined>,
-): Promise<boolean> => {
-  const row = e.origin.kind === 'person' ? e.pointer?.row : undefined
-  const top = row === undefined ? undefined : await bodyTop()
-  const isCollapsed = ((await read($, viewports))[key] ?? INITIAL).collapsed
-  const entry = cachedViewport(key)
-  const canScroll = entry !== undefined && entry.layout.rows.length > entry.height // a document that fits can't move
-  if (row !== undefined && top !== undefined && !isCollapsed && canScroll && isOverViewport(paneOffsets[e.requestId] ?? 0, row, top, bodyRows(key))) {
-    await applyToViewport($, key, { type: 'scroll', by: e.by }) //  1
+// A viewport the wheel may scroll: its Client key, and the pane tree row its
+// body starts at (undefined when it isn't drawn: another tab, none open).
+type WheelTarget = { key: string; bodyTop: () => Promise<number | undefined> }
 
-    return true
+// One pane's wheel around the viewports drawn in it; each pane's ui.scroll
+// hook asks this, then passes the tick on (next) unless it is taken. (The
+// engine wants each hook a literal with $ and next used in place, so the
+// shared part is this question, not a hook.)
+//   1. where the pane stands now, read once: the offset its last draw was
+//      at (paneOffsets). Not `e.offset`, which is where the tick would move
+//      the pane (UiScrollInput.offset: "the row it shows now plus `by`")
+//   2. a person's tick whose pointer is over a target's body, with
+//      somewhere to scroll to: scroll that viewport and answer true (the
+//      hook then leaves the pane where it is); a document that fits passes
+//      it on. The body spans only the rows drawn: fewer than its height
+//      for a short document (viewport-host.ts#bodyRows), none when collapsed
+//   3. over none: remember where the pane goes, and answer false
+// Every target is tested against the same pane offset (final review F4: a
+// first miss used to write the moved offset before the second was tested).
+const wheelScrollsViewport = async ($: EngineInterface, e: WheelInput, targets: readonly WheelTarget[]): Promise<boolean> => {
+  const row = e.origin.kind === 'person' ? e.pointer?.row : undefined
+  const paneAt = paneOffsets[e.requestId] ?? 0 //                                     1
+  for (const { key, bodyTop } of row === undefined ? [] : targets) {
+    const top = await bodyTop()
+    const isCollapsed = ((await read($, viewports))[key] ?? INITIAL).collapsed
+    const entry = cachedViewport(key)
+    const canScroll = entry !== undefined && entry.layout.rows.length > entry.height // a document that fits can't move
+    if (top !== undefined && !isCollapsed && canScroll && isOverViewport(paneAt, row as number, top, bodyRows(key))) {
+      await applyToViewport($, key, { type: 'scroll', by: e.by }) //                   2
+
+      return true
+    }
   }
-  paneOffsets[e.requestId] = e.offset //                             2
+  paneOffsets[e.requestId] = e.offset //                                               3
 
   return false
 }
@@ -612,7 +623,7 @@ export const fmt = (n: number): string =>
 
 const signed = (n: number): string => (n > 0 ? `+${fmt(n)}` : `-${fmt(-n)}`)
 
-// --- T2 attribution spike: tally each source's share of the window ----------
+// --- Attribution (T2): tally each source's share of the window ---------------
 // Every transcript row passes through the session.append hook below and is
 // classified (attribution.ts); the running tally lives in $.state, so a
 // module reload keeps it. Keyed "source:item", e.g. "skill:plugin-authoring".
@@ -627,9 +638,13 @@ const attribution = atom(
 //   3. count a call once, on its first contribution (the tool_use itself)
 //   4. remember whether any of an item's chars were linked by arrival order
 //   5. remember the stored row's uuid: the turn ledger's anchor (ledger.ts);
-//      a row stored without one leaves the last anchor standing
+//      a row stored without one leaves the last anchor standing; and add
+//      its chars to the running total (runningTotal)
+// Main-loop rows only (T18): a subagent's rows are in its own window, not
+// the main one this tally reconciles against (the append hook keeps them out).
 const recordRow = ($: EngineInterface, row: AttributionRow, uuid: string | undefined) =>
-  update($, attribution, ({ ledger, tally, lastUuid }) => {
+  update($, attribution, stored => {
+    const { ledger, tally, lastUuid } = stored
     const out = classify(row, ledger) //                                      1
     const next = { ...tally }
     for (const part of out.contributions) {
@@ -643,12 +658,76 @@ const recordRow = ($: EngineInterface, row: AttributionRow, uuid: string | undef
       }
     }
 
-    return { ledger: out.ledger, tally: next, lastUuid: uuid ?? lastUuid } // 5
+    const added = out.contributions.reduce((sum, part) => sum + part.chars, 0)
+
+    return { ...stored, ledger: out.ledger, tally: next, lastUuid: uuid ?? lastUuid, total: runningTotal(stored) + added } // 5
   })
 
+// The two details' baselines (T18): stored, or for a snapshot from before
+// them, its own rows as its detail's.
+type Baselines = NonNullable<Snapshot['baselines']>
+const baselinesOf = (previous: Snapshot | null): Baselines =>
+  previous?.baselines ?? (previous ? { [previous.detail]: previous.rows } : {})
+
+// The baselines after a count at `detail` took `rows` (deltas against its
+// own baseline): its own becomes those rows; the other's, where there is
+// one, moves by the same deltas, so the change just logged isn't logged
+// again when the other detail next counts. With no baseline of its own a
+// count logs nothing (its deltas are 0), and the other's stays put.
+export const advanceBaselines = (baselines: Baselines, detail: 'summary' | 'full', rows: readonly Row[]): Baselines => {
+  const other = detail === 'full' ? 'summary' : 'full'
+  const delta = new Map(rows.map(row => [row.name, row.delta]))
+  const theirs = baselines[other]
+
+  return {
+    [detail]: rows.map(row => ({ ...row, delta: 0 })),
+    ...(theirs ? { [other]: theirs.map(row => ({ ...row, tokens: row.tokens + (delta.get(row.name) ?? 0), delta: 0 })) } : {}),
+  }
+}
+
+// A count's logged rows and the baselines after it (T18, re-review F3).
+// Both baselines must be seeded at one moment: seeded apart, whatever the
+// window grew in between bounces from one to the other on every later pair
+// of counts (a mid-turn entry 10k low, the turn's end 10k high, for ever).
+// A summary count sends no requests, so a full count that finds either
+// baseline missing takes one too (`companion`, the same moment's summary):
+//   1. a full count with a companion: its deltas are against the full
+//      baseline if there is one, else the summary side's (companion against
+//      the summary baseline), else none; both baselines become this moment
+//   2. a summary count with no baseline of its own while a full one exists
+//      (a snapshot from before T18): logs nothing and seeds nothing, so the
+//      next full count seeds both together (1)
+//   3. otherwise: diffed against its own baseline, which advances the
+//      other's too (advanceBaselines)
+type Counted = Omit<Row, 'delta'>[]
+export const settleCount = (
+  baselines: Baselines,
+  detail: 'summary' | 'full',
+  counted: Counted,
+  companion?: Counted,
+): { rows: Row[]; baselines: Baselines } => {
+  const still = (rows: Counted) => rows.map(row => ({ ...row, delta: 0 }))
+  if (detail === 'full' && companion) { //                                      1
+    const side = baselines.full
+      ? diffRows(counted, { rows: baselines.full })
+      : diffRows(companion, baselines.summary ? { rows: baselines.summary } : null)
+    const delta = new Map(side.map(row => [row.name, row.delta]))
+
+    return {
+      rows: counted.map(row => ({ ...row, delta: delta.get(row.name) ?? 0 })),
+      baselines: { full: still(counted), summary: still(companion) },
+    }
+  }
+  if (detail === 'summary' && !baselines.summary && baselines.full) return { rows: still(counted), baselines } // 2
+  const rows = diffRows(counted, baselines[detail] ? { rows: baselines[detail] } : null) // 3
+
+  return { rows, baselines: advanceBaselines(baselines, detail, rows) }
+}
+
+// Each row's change against `previous`'s rows (none: no change anywhere).
 export const diffRows = (
   rows: Omit<Row, 'delta'>[],
-  previous: Snapshot | null,
+  previous: Pick<Snapshot, 'rows'> | null,
 ): Row[] =>
   rows.map(row => {
     const before = previous?.rows.find(one => one.name === row.name)
@@ -662,11 +741,23 @@ export const summarize = (rows: Row[]): string =>
     .map(row => `${row.name} ${signed(row.delta)}`)
     .join(', ')
 
-// Log a shift; the log's viewport (T8c) goes back to its top, where the
-// new shift is drawn, so a scrolled log never hides the newest.
+// Does `shift` update the log's newest entry rather than add one (T18, final
+// review F3): a subagent's step following the same agent's last step, so one
+// agent's run is one updating line rather than a dozen that push everything
+// else out of the LOG_SIZE entries kept.
+const isFold = (list: readonly Shift[], shift: Shift): boolean =>
+  shift.agentId !== undefined && list[list.length - 1]?.agentId === shift.agentId
+
+// The log with `shift` added, or folded into the newest entry (isFold).
+export const addShift = (list: readonly Shift[], shift: Shift): Shift[] =>
+  (isFold(list, shift) ? [...list.slice(0, -1), shift] : [...list, shift]).slice(-LOG_SIZE)
+
+// Log a shift (addShift). A new entry puts the log's viewport (T8c) back at
+// its top, where it is drawn, so a scrolled log never hides the newest; a
+// fold leaves the view where it is.
 const pushShift = async ($: EngineInterface, shift: Shift) => {
-  await update($, viewports, all => ({ ...all, [SHIFT_KEY]: { ...(all[SHIFT_KEY] ?? INITIAL), offset: 0 } }))
-  await update($, log, list => [...list, shift].slice(-LOG_SIZE))
+  if (!isFold(await read($, log), shift)) await update($, viewports, all => ({ ...all, [SHIFT_KEY]: { ...(all[SHIFT_KEY] ?? INITIAL), offset: 0 } }))
+  await update($, log, entries => addShift(entries, shift))
 }
 
 // How a measurement is run beyond its detail and cause:
@@ -687,11 +778,21 @@ const measure = async (
   const b = usage.context.breakdown
   if (!b) return
 
+  // Diff like against like (T18, final review F3): a summary count and a
+  // full one read the same window differently (Checkpoint B: hundreds to
+  // thousands of tokens apart), and exact mode alternates them, mid-turn
+  // and at the turn's end. So each detail keeps a baseline of its own
+  // (Snapshot.baselines, advanceBaselines above), meaning "what has been reported, as this detail
+  // counts it"; a count is diffed against its own, and the deltas it logs
+  // advance the other's too, so a change is reported once. Both are seeded
+  // at one moment (settleCount): a full count missing either takes a
+  // summary count alongside.
   const previous = await read($, snapshot)
-  const rows = diffRows(
-    b.categories.map(c => ({ name: c.name, kind: c.kind, color: c.color, tokens: c.tokens })),
-    previous,
-  )
+  const baselines = baselinesOf(previous)
+  const categoriesOf = (counted: typeof b) => counted.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens }))
+  const isSeeding = detail === 'full' && !(baselines.full && baselines.summary)
+  const alongside = isSeeding ? (await $.session.usage({ breakdown: 'summary' })).context.breakdown : undefined
+  const { rows, baselines: settled } = settleCount(baselines, detail, categoriesOf(b), alongside && categoriesOf(alongside))
 
   const at = await $.clock.now()
   const next: Snapshot = {
@@ -703,6 +804,7 @@ const measure = async (
     percent: b.percentage,
     autoCompactAt: b.autoCompactThreshold,
     rows,
+    baselines: settled,
     // Just what buildTable reads, copied field by field so the stored value
     // stays small: deferred MCP schemas sit outside the window and are dropped,
     // but every server's two names are kept first (mcpServers), loaded or not.
@@ -770,6 +872,9 @@ const later = (job: () => Promise<unknown>) => {
 // Measurements running now (T16): the footer pill's wave inverts while it
 // is above 0. Module memory, as the queue is: a reload starts both over.
 let measuring = 0
+// Why the last measurement failed, cleared by the next that lands (M4); the
+// pane says it while it has no count to draw.
+let measureError: string | undefined
 
 // Queue a measurement. While it runs it is counted in `measuring`, and the
 // footer redrawn, so the pill's wave inverts meanwhile (T16):
@@ -787,6 +892,10 @@ const enqueue = (
     await quietly(async () => $.ui.invalidate('ui.render'))
     try {
       await measure($, detail, cause, options) //                                           2
+      measureError = undefined
+    } catch (error) {
+      measureError = error instanceof Error ? error.message : String(error)
+      throw error // the queue swallows it (later)
     } finally {
       measuring = Math.max(0, measuring - 1) //                                             3
       await quietly(async () => $.ui.invalidate('ui.render'))
@@ -821,10 +930,11 @@ const openPane = async ($: EngineInterface) => {
   return opened
 }
 
-// What both /xray-mod and /xrm do: open the pane (which starts an exact count).
+// What both /xray-mod and /xrm do: open the pane (which starts a count, in
+// the count mode set: M3 of the final review).
 // The engine prefixes command output with the plugin name, so the text omits it.
 const openCommand = async ($: EngineInterface) => ({
-  text: openedText(await openPane($), 'Opened; exact count running.'),
+  text: openedText(await openPane($), `Opened; ${countMode === 'exact' ? 'exact' : 'estimated'} count running.`),
 })
 
 export const register: Register = (on, options) => {
@@ -1023,18 +1133,24 @@ export const register: Register = (on, options) => {
 
   // The wheel reaches the pane, never the Client (wheelScrollsViewport).
   on('ui.scroll', { component: 'Pane', requestId: DEMO_PANE }, async ($, e, next) =>
-    (await wheelScrollsViewport($, e, DEMO_KEY, async () => DEMO_BODY_TOP)) ? {} : next(e),
+    (await wheelScrollsViewport($, e, [{ key: DEMO_KEY, bodyTop: async () => DEMO_BODY_TOP }])) ? {} : next(e),
   )
 
-  // Every row on its way into the transcript: let it be stored, then classify
-  // it. Observe only; a failure here must never cost the session a row.
-  // The uuid is the stored row's, as the engine answered it: the one
-  // $.session.messages({ after }) anchors on. Another loop's row (a
-  // subagent's, a fork's: agentId set) is no anchor: the main transcript,
-  // which a step's viewport reads, doesn't list it.
+  // Every row on its way into the transcript: let it be stored, then:
+  //   1. a queue record (door `queue`): no row of the conversation; nothing
+  //   2. another loop's row (a subagent's, a fork's: agentId set): counted
+  //      only (`agentRows`, which refreshes an open agent row), since it
+  //      sits in that agent's own window, not the main one the tally
+  //      reconciles against, and must not share the main loop's call links
+  //      (T18)
+  //   3. a main-loop row: classified into the tally, its uuid the turn
+  //      ledger's anchor (the one $.session.messages({ after }) reads on from)
+  // Observe only; a failure here must never cost the session a row.
   on('session.append', async ($, e, next) => {
     const stored = await next(e)
-    await recordRow($, toRow(e), e.agentId ? undefined : stored.uuid)
+    if (e.door === 'queue') return stored //                                                    1
+    if (e.agentId) await update($, attribution, all => ({ ...all, agentRows: (all.agentRows ?? 0) + 1 })) // 2
+    else await recordRow($, toRow(e), stored.uuid) //                                           3
 
     return stored
   }).catch(($, e, next) => next(e))
@@ -1058,8 +1174,8 @@ export const register: Register = (on, options) => {
     return { text: lines.join('\n') }
   })
 
-  // /xray-mod-turns: the turn ledger as text, newest turn first (the Turns
-  // view, T5b, will draw the same data in the pane). Numbers are the API's
+  // /xray-mod-turns: the turn ledger as text, newest turn first (the pane's
+  // Turns tab draws the same data). Numbers are the API's
   // own usage per request; "added" is the tally's estimate (chars÷4).
   on('command.run', { command: 'xray-mod-turns' }, async $ => {
     const list = await read($, turns)
@@ -1116,9 +1232,9 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     if (!e.agentId) {
       await quietly(async () => {
-        const { tally, lastUuid } = await read($, attribution)
+        const stored = await read($, attribution)
         await update($, turns, list =>
-          completeTurn(list, e.turnId, { durationMs: e.durationMs, reason: e.reason, tallyChars: totalChars(tally), uuid: lastUuid }),
+          completeTurn(list, e.turnId, { durationMs: e.durationMs, reason: e.reason, tallyChars: runningTotal(stored), uuid: stored.lastUuid }),
         )
       })
     }
@@ -1156,8 +1272,8 @@ export const register: Register = (on, options) => {
     }
     await quietly(async () => { //                                                          2
       const startedAt = await $.clock.now()
-      const { tally, lastUuid } = await read($, attribution)
-      await update($, turns, list => startStep(list, e.turnId, { index: e.index, at: startedAt, tallyChars: totalChars(tally), uuid: lastUuid }))
+      const stored = await read($, attribution)
+      await update($, turns, list => startStep(list, e.turnId, { index: e.index, at: startedAt, tallyChars: runningTotal(stored), uuid: stored.lastUuid }))
     })
 
     const result = yield* next(e) //                                                          3
@@ -1197,13 +1313,23 @@ export const register: Register = (on, options) => {
   // compaction can't refile one as its compacted self. The seal is queued
   // behind the counts, so a pending after-turn count lands first. A turn
   // still running (auto-compaction mid-turn) stays open for its own end.
+  // A main-loop compaction that stands (not a `precompute` dispatch, not one
+  // answered `{ skip }`: M1):
+  //   1. the tally rebased to what landed since it began (contributions.ts#
+  //      rebaseTally, T18): what came before is summarized away, and left in
+  //      it would scale every later row down
+  //   2. the open viewports read afresh, a count queued, the windows sealed
   on('session.compact', async ($, e, next) => {
+    const before = e.agentId ? undefined : (await read($, attribution)).tally
     const done = await next(e)
-    if (!e.agentId) {
+    if (!e.agentId && e.trigger !== 'precompute' && done.skip === undefined && before) {
+      await quietly(() => update($, attribution, all => ({ ...all, tally: rebaseTally(all.tally, before) }))) // 1
       forgetViewport(STEP_KEY) // an open step's rows were read before: read it afresh
       forgetViewport(ITEM_KEY) //  so were an open skill's or tool's calls: renumbered from what is kept
       forgetViewport(MESSAGES_KEY) // and the Messages tab's rows
-      enqueue($, 'summary', `compaction (${e.trigger})`, { isForced: true })
+      // counted as the turn's end is (settledDetail), so in exact mode it has
+      // a baseline of its own to show the drop against (re-review F3)
+      enqueue($, settledDetail(), `compaction (${e.trigger})`, { isForced: true })
       later(async () => {
         const completed = (await read($, turns)).filter(turn => turn.durationMs !== undefined).map(turn => turn.turnId)
         await update($, windows, list => sealWindows(list, completed))
@@ -1219,14 +1345,15 @@ export const register: Register = (on, options) => {
   // ui.scroll's contentRows).
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     const view = await read($, tab)
-    if (view === 'turns') return (await wheelScrollsViewport($, e, STEP_KEY, async () => stepBodyTop)) ? {} : next(e)
-    if (view === 'messages') return (await wheelScrollsViewport($, e, MESSAGES_KEY, async () => MESSAGES_BODY_TOP)) ? {} : next(e)
     // The Window tab has two: the open item's (its body top as drawn), then
     // the shift log's, found from the tree's bottom.
-    if (await wheelScrollsViewport($, e, ITEM_KEY, async () => itemBodyTop)) return {}
     const shiftBodyTop = async () => (shiftRowsBelow === undefined ? undefined : e.contentRows - shiftRowsBelow - bodyRows(SHIFT_KEY))
+    const targets: WheelTarget[] =
+      view === 'turns' ? [{ key: STEP_KEY, bodyTop: async () => stepBodyTop }]
+      : view === 'messages' ? [{ key: MESSAGES_KEY, bodyTop: async () => MESSAGES_BODY_TOP }]
+      : [{ key: ITEM_KEY, bodyTop: async () => itemBodyTop }, { key: SHIFT_KEY, bodyTop: shiftBodyTop }]
 
-    return (await wheelScrollsViewport($, e, SHIFT_KEY, shiftBodyTop)) ? {} : next(e)
+    return (await wheelScrollsViewport($, e, targets)) ? {} : next(e)
   })
 
   // The opener (T16): the lens pill, `⋐∿⋑ 71%`, beside the footer's mode
@@ -1289,9 +1416,12 @@ export const register: Register = (on, options) => {
     const snap = await read($, snapshot)
     const shifts = await read($, log)
 
-    if (!snap) return <Text dimColor>Measuring…</Text>
+    // No count yet: one is running, or the last one failed (M4: why, not a
+    // "Measuring…" that never ends).
+    if (!snap) return <Text dimColor>{measureError ? `Couldn't count the window: ${measureError}` : 'Measuring…'}</Text>
 
-    const { tally } = await read($, attribution)
+    const stored = await read($, attribution)
+    const { tally } = stored
     const open = await read($, expanded)
     const view = await read($, tab)
     const ledger = await read($, turns)
@@ -1338,10 +1468,11 @@ export const register: Register = (on, options) => {
     const servers = mcpServerNames(snap.breakdown)
     const itemViewport = async (row: ViewRow) => {
       const names = wireNames(row.groupKey, row.label, servers)
-      // An agent's own rows are tallied under what they did (tool:Bash, ...),
-      // not under its type: its row reads again as any row lands.
+      // An agent's own rows aren't tallied (they're in its own window): its
+      // row reads again as one of them lands (agentRows), or a main-loop row
+      // does (the running total: its Agent call's result among them).
       const chars = row.groupKey === 'agent'
-        ? totalChars(tally)
+        ? `${runningTotal(stored)}+${stored.agentRows ?? 0}`
         : [...names].reduce((sum, name) => sum + (tally[`${row.groupKey}:${name}`]?.chars ?? 0), 0)
       const agentSource = snap.breakdown.agents.find(agent => agent.agentType === row.label)?.source
       const entry = await laidOut(ITEM_KEY, `${row.key}/${row.static}/${chars}`, columns, ITEM_HEIGHT, () => readItem($, row, names, agentSource))

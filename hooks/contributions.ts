@@ -17,7 +17,8 @@
 //   3. active: convert tally chars to tokens, then reconcile against Messages
 //      (reconcile(), below): scale DOWN if the estimates overshoot, never up
 //   4. whatever Messages holds beyond the tally is its own honest row,
-//      "Before xray-mod loaded", instead of being smeared over every item
+//      "Untraced earlier rows" (rows from before xray-mod loaded, or kept
+//      by a compaction), instead of being smeared over every item
 //   5. group into nodes, largest first
 // By construction static + active + unattributed = the used total, so the
 // columns add up to what /context reports.
@@ -72,7 +73,7 @@ const LABELS: Record<Group, string> = {
   tool: 'Built-in tools',
   injection: 'Engine injections',
   conversation: 'Conversation',
-  unattributed: 'Before xray-mod loaded',
+  unattributed: 'Untraced earlier rows', // before xray-mod loaded, or kept by a compaction (T18)
 }
 
 // Which table row a tally source lands in. The conversation row gathers the
@@ -218,3 +219,16 @@ export const buildTable = (breakdown: BreakdownInput, tally: Readonly<Record<str
 
   return { nodes, total, scale }
 }
+
+// The tally after a compaction (T18): what landed since the compaction began,
+// `current` less `before` key by key (chars and calls), entries left with
+// nothing dropped. The compacted conversation is the summary row and what
+// follows it, so what came before no longer stands in the window; reading
+// `before` ahead of the compaction keeps this right wherever its summary
+// row lands (before or after the compaction hook's `next` resolves).
+export const rebaseTally = (current: Readonly<Record<string, Tally>>, before: Readonly<Record<string, Tally>>): Record<string, Tally> =>
+  Object.fromEntries(Object.entries(current).flatMap(([key, entry]) => {
+    const chars = entry.chars - (before[key]?.chars ?? 0)
+    const calls = entry.calls - (before[key]?.calls ?? 0)
+    return chars > 0 || calls > 0 ? [[key, { ...entry, chars: Math.max(0, chars), calls: Math.max(0, calls) }]] : []
+  }))

@@ -101,12 +101,19 @@ const setUp = async ($: Engine, on: On, surface: Surface, { isReadable = true, t
     props: { title: 'Context', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
   })
   await pressRow(ui, 'memory')
-  // A person's wheel tick at the pane tree row `row` (the pane unscrolled).
-  const tickAt = (row: number) =>
-    $.ui.scroll({
-      component: 'Pane', requestId: PANE, offset: 0, by: 1, bodyRows: 40, contentRows: CONTENT_ROWS,
-      origin: { kind: 'person' }, pointer: { column: 10, row },
+  // A person's wheel tick down at the pane tree row `row`, as the engine
+  // sends it: pointer rows count from the top of what the pane shows (its
+  // offset comes off), and `offset` is where the tick would move the pane
+  // (the row shown now plus `by`). A tick the pane takes moves it a row.
+  let at = 0
+  const tickAt = async (row: number) => {
+    const before = paneScrolls
+    await $.ui.scroll({
+      component: 'Pane', requestId: PANE, offset: at + 1, by: 1, bodyRows: 40, contentRows: CONTENT_ROWS,
+      origin: { kind: 'person' }, pointer: { column: 10, row: row - at },
     })
+    if (paneScrolls > before) at += 1
+  }
 
   return { ui, file, remeasure, tickAt, paneScrolls: () => paneScrolls }
 }
