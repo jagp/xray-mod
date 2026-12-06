@@ -827,9 +827,17 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     read before `next(e)`); the turn ledger diffs `attribution.total`, a
     running total no compaction rebases (seeded from the tally when an older
     store lacks it). "Before xray-mod loaded" is now "Untraced earlier rows".
-  - F3: a count is diffed against the last of its own detail (the snapshot
-    keeps `otherRows`); one subagent's steps fold into one log entry
-    (`register.tsx#addShift`, by `Shift.agentId`, kept for that).
+  - F3: each detail keeps a baseline of its own (`Snapshot.baselines`,
+    meaning "what has been reported, as this detail counts it"); a count is
+    diffed against its own, and `register.tsx#advanceBaselines` moves the
+    other detail's baseline by the deltas just logged, so a real change is
+    logged once. (The first cut kept only `otherRows`, the other detail's
+    last count: the re-review found it logged real growth twice and lost a
+    compaction's drop after full-only counts. Reworked in fd288eb.) A
+    compaction is counted at the settled detail. One subagent's steps fold
+    into one log entry (`register.tsx#addShift`, by `Shift.agentId`).
+  - N1 (re-review): a compaction result is skipped only when `done.skip`
+    has a value, not when the key is merely present.
   - F4: `wheelScrollsViewport` takes the pane's viewports as a list, tests
     each against where the pane stands, and records the tick's offset only
     when it passes the tick on; the wheel kits send the engine's offset
@@ -843,6 +851,10 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   Tested: each review probe ported and failing on develop at c411fe4
   (subagent rows, skill body, compaction, alternating details, the wheel at
   5 rows down, a failed count), plus unit tests (rebaseTally, addShift).
+  The re-review's probes RE1 (real growth logged once, at its own size),
+  RE2 (`skip: undefined` still rebases) and RE4 (a compaction after
+  full-only counts logs the drop) are tests too, each failing at fd288eb^;
+  plus a unit test for advanceBaselines. 213 pass, tsc clean.
 
 ## Risks and mitigations
 
