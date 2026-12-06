@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Snapshot } from '../types'
 import { describe } from './attribution'
-import { addShift, DEMO_PANE, diffRows, fmt, PANE, summarize } from './register'
+import { addShift, advanceBaselines, DEMO_PANE, diffRows, fmt, PANE, summarize } from './register'
 
 // $.ui.open rejects any other id at runtime, which neither validate nor tsc
 // sees: a colon in the demo pane's id once made its command hook fail.
@@ -62,4 +62,20 @@ test("one subagent's steps fold into one shift entry; another's or a count's are
   expect(one.map(entry => entry.cause)).toEqual(['subagent step 2'])
   const mixed = addShift(addShift(one, step('b', 0)), { at: 9, cause: 'turn end', changes: 'Messages +1.0k' })
   expect(mixed.map(entry => entry.cause)).toEqual(['subagent step 2', 'subagent step 0', 'turn end'])
+})
+
+// advanceBaselines (T18, final review F3): a count's own baseline becomes its
+// rows, and the other detail's moves by the deltas just logged, so the other
+// detail's next count doesn't report the same change again.
+test('a count advances its own baseline and moves the other by its deltas (T18)', () => {
+  const row = (name: string, tokens: number, delta = 0) => ({ name, kind: 'used' as const, tokens, delta })
+  const baselines = { summary: [row('System prompt', 40_600), row('Messages', 10_000)] }
+  // A full count, Messages +1,000 against a full baseline of 40,000 / 10,000.
+  const full = [row('System prompt', 40_000, 0), row('Messages', 11_000, 1_000)]
+  expect(advanceBaselines({ ...baselines, full: [] }, 'full', full)).toEqual({
+    full: [row('System prompt', 40_000), row('Messages', 11_000)],
+    summary: [row('System prompt', 40_600), row('Messages', 11_000)],
+  })
+  // No baseline for the other detail yet: it stays absent.
+  expect(advanceBaselines({}, 'summary', [row('Messages', 5_000)])).toEqual({ summary: [row('Messages', 5_000)] })
 })
