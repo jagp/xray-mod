@@ -867,6 +867,11 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   gap, pane opened first and never (both failing at af1413c), settleCount's
   cases, and one subagent's steps folding through the hook (failing with
   the fold off). 217 pass, tsc clean.
+  Review: BLOCK at c411fe4; NEEDS-WORK twice (F3's double count, then its
+  seeding gap); SHIP at 9472a84 (2026-12-05), its leftovers the "not done"
+  list above plus two nits (a call answered across a compaction shows no
+  `×N`; a rejected summary count alongside a seeding full one fails that
+  count). `Contribution.agentId` is carried and never read.
 
 ## Risks and mitigations
 
