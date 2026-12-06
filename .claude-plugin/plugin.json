@@ -1,6 +1,23 @@
 {
-  "name": "context-lens",
-  "version": "0.1.0",
-  "description": "Live pane breaking down what occupies the context window, with a log of mid-turn shifts and their causes",
-  "types": "./types/index.d.ts"
+  "name": "xray-mod",
+  "version": "1.0.0",
+  "description": "Stare deeply into your contexts",
+  "author": { "name": "Jared Parmenter" },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "countMode": {
+      "type": "string",
+      "title": "Count mode",
+      "description": "estimate: local estimates, no API calls. exact: tool schemas and memory files counted exactly by the token-count API (one request each); per-call activity is always estimated.",
+      "options": ["estimate", "exact"],
+      "default": "exact"
+    },
+    "jumpTarget": {
+      "type": "string",
+      "title": "Jump target",
+      "description": "Where a source link opens a file. os: a file:/// link the operating system opens (VS Code's terminal turns a file:/// click into Quick Open instead). claudectl: Explorer with the file selected, through the claude-tui-dashboard's claudectl:// handler (Windows, with that plugin's handler registered). vscode: not built yet, links as os does.",
+      "options": ["os", "claudectl", "vscode"],
+      "default": "claudectl"
+    }
+  }
 }

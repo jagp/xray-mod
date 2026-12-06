@@ -1,0 +1,45 @@
+# Changelog
+
+## 1.0.0 — 2026-12-05
+
+The first release. xray-mod is a Claude Code mod that traces every token in
+the context window to its source, in a pane beside the chat.
+
+### Added
+
+- **Window tab:** a table of what fills the window, split into static
+  (system prompt, tools, MCP servers, memory files, skills, agents) and
+  active (the conversation, by the call or skill that put it there),
+  reconciled against the window's own total. Rows expand; long names pan,
+  drag to resize, and show whole on hover.
+- **Viewports under rows:** a memory file's text, a skill's runs, an MCP
+  server's or tool's calls, an agent type's agents with their conversations
+  and definition. Scroll with the wheel or keys, pan sideways, collapse,
+  copy, or pop the whole document out into its own pane.
+- **Turns tab:** every main-loop turn and its steps, with usage, growth and
+  wall time; a step opens its own transcript rows.
+- **Messages tab:** the transcript's newest rows in a viewport that follows
+  the end as it grows.
+- **Scrubbing:** the Window tab steps back through past turns' windows.
+- **Shift log:** each real change to the window, logged once, with one
+  subagent's run folded into one entry.
+- **Footer pill:** `⋐∿⋑ 71%` opens the pane; its wave inverts while a count
+  runs.
+- **Settings:** `countMode` (`estimate`, or `exact` through the token-count
+  API) and `jumpTarget` (where a source link opens a file).
+- **Mobile and narrow panes:** plain rows and page buttons where a viewport
+  can't draw; the tab row and head fit one row at any width.
+- The repository is its own marketplace:
+  `/plugin install xray-mod --marketplace jagp/xray-mod`.
+
+### Fixed before release
+
+- Only the main window is counted: a subagent's rows stay out of the table
+  and out of a step's growth.
+- A compaction rebases the table to what landed since it, unscaled.
+- In exact mode, alternating summary and full counts log no phantom shifts,
+  and each real change is logged once.
+- A first count that fails says why instead of "Measuring…" for ever.
+- Large sessions stay inside the engine's size limits: each tab's lines are
+  budgeted, overlapping draws share one build, and the attribution ledger
+  keeps only what it still needs.
