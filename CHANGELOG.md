@@ -1,0 +1,122 @@
+# Changelog
+
+## 1.0.0 — unreleased
+
+### Added
+
+- a running total and an agent-row count in the contract; rebaseTally for compactions
+- a cut table name, a cut turn line or the scrub label shows whole on hover
+- which row is hovered, what it reveals, and where the reveal box goes
+- the lens pill opens the pane; its wave inverts while a measurement runs
+- the lens pill label, its wave inverted while measuring
+- the repository is its own marketplace
+- a size budget for a tab's lines, the rest counted in one line
+- an agent type's row opens its agents, their conversations and its definition
+- an agent type's agents, conversations and definition as a viewport document
+- tab labels shorten a tier at a time to keep the tab row one row
+- a Messages tab, the transcript's newest rows in a viewport that follows the end
+- the transcript's newest rows as a viewport document
+- a following viewport keeps to its document's end as it grows
+- an MCP server's or a built-in tool's row opens its calls
+- a tool row's calls and descriptions as a viewport document
+- a skill's row opens its runs in the item viewport; memory files share it
+- skillDocument: a skill's listing line and each run's args, result and body
+- note each invoked skill's file at skill.prompt
+- a memory file's row opens its text in a viewport beneath it
+- memoryDocument: a memory file as a viewport document
+- the Window table pans in lines Clients and its name column drags
+- a drag from the divider resizes the name column; a click on it returns to auto
+- labelWidthFor: a stored name width clamped to 8..60, null for auto
+- autocompactText fits the head's text to the room the count button leaves
+- turn titles and step lines pan with a drag and left/right
+- pure model for pannable line blocks
+- pan cut lines with left/right keys and a drag
+- pan state for cut lines (pure model)
+- default jumpTarget to claudectl
+- scroll the shift log in a viewport of its own
+- lay the shift log out as a viewport document
+- resolve source links through a jumpTarget setting
+- fit laid-out rows to a character and row budget
+- pop a viewport's whole document out into its own pane
+- add the [open] title control and its popout intent
+- draw plain rows where a viewport Client faults
+- open a step's own rows in a viewport
+- anchor each step and turn end on the newest stored row
+- turn a step's transcript rows into a viewport document
+- draw laid-out documents, page through the port, fall back on mobile
+- lay documents out in text, code and markdown modes
+- scrub the Window tab back through past turns
+- compact per-turn window snapshots
+- Window and Turns tabs; the Turns tab lists the ledger
+- add the lens-barrel icon
+- print each step's wall time
+- record main-loop turns and steps; /xray-mod-turns prints them
+- pure turn ledger - per-turn and per-step usage and growth
+- fitted columns, closing row, links on memory files
+- row kinds, a closing row for long lists, fitted name column
+- sourceHref, a local-file link in tui-dashboard's format
+- count-mode toggle button beside the header
+- draw the expandable static/active table in the main pane
+- flatten the table into visible rows and one line format
+- store the breakdown slice the table is built from
+- T4 count mode setting, toggle and per-column badges
+- T3 contribution model - static vs active, reconciled
+- T2 spike - classify transcript rows by source
+- T1 spike - Client-based scrollable viewport
+
+### Fixed
+
+- both count baselines seeded at one moment; a full count missing one takes a summary alongside
+- two baselines that both mean 'reported', advanced together; compaction counted at the settled detail; a skip key read by its value
+- a failed first count says why; the open command names the count mode
+- test every viewport against where the pane stands; record the move only on pass-through
+- diff a count against the last of its own detail; fold one subagent's steps into one entry
+- count the main window only, and rebase it when a compaction stands
+- a line's reveal counts toward the budget where a Client carries it
+- weigh a fallback line as the Button or Text it draws as
+- hold each tab's lines to the budget, so an outgrown tab draws its top, not nothing
+- overlapping draws share one build; a forget mid-build caches nothing
+- the ledger forgets answered calls but the last
+- read a definition once per open, and look up folders only for a settings source
+- a let-go view keeps its document; the tab follows again on entry; compaction forgets it; fitted tab labels
+- keep only an answered tool list, so a refused one is tried again
+- map every MCP server's names, list tools once per open, forget the item view on compaction
+- an MCP server's calls land on its schema's row
+- key the item viewport's cache on raw tally chars, not the scaled active
+- the no-run line says what is known: no Skill-tool run
+- key the memory viewport's cache on the row's static count
+- the fallback's sum line wraps whole again; presses cleared just before each tab fills them
+- the fallback's buttons sit a cell apart
+- fit the autocompact text by hand beside the count button, one row on a phone too
+- deferred rows sit on the table's grid and are cut to the pane
+- the active badge reads ≈ char÷4, so it no longer touches the static one
+- a cell between the tabs, the scrub buttons and the pop-out's close/copy
+- the autocompact text gives way to the count button, one row at any width
+- a drag clamps to the whole table's reach, not its block's
+- pass the wheel on over a log that fits; new shifts show at the top
+- size the pop-out budget from a measured row cost
+- keep the pop-out inside the engine's tree bounds
+- fit the fallback title to the whole row; drop a lone ellipsis
+- read a step again when it is reopened
+- seed the wheel's pane offset from each draw
+- word the fallback's toggle, page only a long document
+- break Windows line ends so no CR reaches a row
+- fit the title row to narrow widths, controls kept
+- build the Turns rows only while that tab shows
+- end a never-completed turn's last step at the next turn
+- read an open step afresh after a compaction
+- let the wheel past a short document's rows reach the pane
+- open each step's viewport at its own top
+- keep another loop's rows out of the step anchors
+- cut a step at its listed end anchor, not by row count
+- size a short document's Client to its rows
+- the Turns tab heads with the live window
+- file windows by the ledger, seal them at compaction
+- re-save two comments as UTF-8
+- cut Turns tab lines to the pane's width
+- label a slash-command turn by its command name
+- guard every observer read in turn.step, not just the writes
+- measure in the new mode before writing countMode
+- commands report why a pane is open but not drawn
+- drop plugin name from /xray-mod reply (engine already prefixes it)
+- demo pane id without a colon
