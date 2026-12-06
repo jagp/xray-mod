@@ -836,6 +836,15 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     compaction's drop after full-only counts. Reworked in fd288eb.) A
     compaction is counted at the settled detail. One subagent's steps fold
     into one log entry (`register.tsx#addShift`, by `Shift.agentId`).
+  - F3, second re-review: the two baselines were seeded at different
+    moments, so whatever the window grew between the seedings bounced
+    between them on every later pair of counts (a mid-turn entry 10k low,
+    the turn's end 10k high). `register.tsx#settleCount` now seeds both at
+    one moment: a full count that finds either missing takes a summary
+    count alongside (it sends no requests); a summary count with no
+    baseline while a full one exists waits for that. Lost by diffing like
+    against like: a count-mode switch no longer logs the gap between the
+    two counts (QUESTIONS #12).
   - N1 (re-review): a compaction result is skipped only when `done.skip`
     has a value, not when the key is merely present.
   - F4: `wheelScrollsViewport` takes the pane's viewports as a list, tests
@@ -854,7 +863,10 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   The re-review's probes RE1 (real growth logged once, at its own size),
   RE2 (`skip: undefined` still rebases) and RE4 (a compaction after
   full-only counts logs the drop) are tests too, each failing at fd288eb^;
-  plus a unit test for advanceBaselines. 213 pass, tsc clean.
+  plus a unit test for advanceBaselines. Second re-review: the seeding
+  gap, pane opened first and never (both failing at af1413c), settleCount's
+  cases, and one subagent's steps folding through the hook (failing with
+  the fold off). 217 pass, tsc clean.
 
 ## Risks and mitigations
 
