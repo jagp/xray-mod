@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Snapshot } from '../types'
 import { describe } from './attribution'
-import { addShift, advanceBaselines, DEMO_PANE, diffRows, fmt, PANE, summarize } from './register'
+import { addShift, advanceBaselines, settleCount, DEMO_PANE, diffRows, fmt, PANE, summarize } from './register'
 
 // $.ui.open rejects any other id at runtime, which neither validate nor tsc
 // sees: a colon in the demo pane's id once made its command hook fail.
@@ -78,4 +78,25 @@ test('a count advances its own baseline and moves the other by its deltas (T18)'
   })
   // No baseline for the other detail yet: it stays absent.
   expect(advanceBaselines({}, 'summary', [row('Messages', 5_000)])).toEqual({ summary: [row('Messages', 5_000)] })
+})
+
+// settleCount (T18, re-review F3): both baselines are seeded at one moment.
+test('a full count missing a baseline seeds both from one moment; a summary one waits for it (T18)', () => {
+  const row = (name: string, tokens: number, delta = 0) => ({ name, kind: 'used' as const, tokens, delta })
+  const bare = (name: string, tokens: number) => ({ name, kind: 'used' as const, tokens })
+  const full = [bare('Messages', 21_000)]
+  const companion = [bare('Messages', 21_000)]
+  // Only a summary baseline (10k earlier): the summary side's growth is logged.
+  expect(settleCount({ summary: [row('Messages', 20_000)] }, 'full', full, companion)).toEqual({
+    rows: [row('Messages', 21_000, 1_000)],
+    baselines: { full: [row('Messages', 21_000)], summary: [row('Messages', 21_000)] },
+  })
+  // Only a full baseline: diffed against it, and the summary seeded now.
+  expect(settleCount({ full: [row('Messages', 20_500)] }, 'full', full, companion).rows).toEqual([row('Messages', 21_000, 500)])
+  // Neither: nothing logged, both seeded.
+  expect(settleCount({}, 'full', full, companion).rows).toEqual([row('Messages', 21_000)])
+  // A summary count with no baseline of its own while a full one exists:
+  // nothing logged, nothing seeded.
+  const before = { full: [row('Messages', 20_500)] }
+  expect(settleCount(before, 'summary', companion)).toEqual({ rows: [row('Messages', 21_000)], baselines: before })
 })
