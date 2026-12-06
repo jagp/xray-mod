@@ -259,3 +259,19 @@ for (const isOpenedFirst of [true, false]) {
     ])
   })
 }
+
+// Re-review nit: one subagent's run of steps folds into one log entry
+// through the hook itself (register.tsx#pushShift), not just addShift.
+test("T18 one subagent's twelve steps are one shift entry", async ($, on) => {
+  let messages = 10_000
+  standUp(on, () => breakdown(messages))
+  for (let index = 0; index < 12; index += 1) {
+    messages += 1_000
+    const stream = $.turn.step({ turnId: 'agent-turn', index, model: 'test-model', messageCount: index, agentId: 'agent-1' })
+    let next = await stream.next()
+    while (!next.done) next = await stream.next()
+  }
+  await settle()
+  const { total } = await shiftLog($)
+  expect(total).toBe(1)
+})
