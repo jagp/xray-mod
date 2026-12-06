@@ -25,14 +25,15 @@ const breakdown = (messages: number, system = 3_000) => ({
 // The engine beneath: a breakdown whose Messages `usage()` decides, turns
 // and steps answered at once, compactions that keep what they are given.
 // `usage(detail)`: the breakdown for a count of that detail (summary, full).
-const standUp = (on: On, usage: (detail: unknown) => unknown) => {
+// `compact(e)`: what a compaction answers (default: the messages it was given).
+const standUp = (on: On, usage: (detail: unknown) => unknown, compact = (e: { messages: unknown }): unknown => ({ messages: e.messages })) => {
   let now = 0
   on('clock.now', () => ({ value: (now += 1_000) }))
   on('command.register', () => ({ value: { command: 'xrm' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.usage', (_, e) => ({ value: { context: { window: 200_000, tokens: 0, percent: 0, breakdown: usage((e as { breakdown?: unknown }).breakdown) } } as never }))
   on('session.measure', (_, e) => e as never)
-  on('session.compact', (_, e) => ({ messages: e.messages }) as never)
+  on('session.compact', (_, e) => compact(e) as never)
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('turn.step', async function* (_, e) {
@@ -134,4 +135,87 @@ test('T18 a first count that fails says so in the pane, not "Measuring…" for e
   const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: 'xray-mod', props: { title: 'Context', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as never })
   expect(JSON.stringify(await ui.drawn())).toContain("Couldn't count the window")
   await ui.unmount()
+})
+
+// The shift log's entries as the pane hands them to its Client (key
+// "shifts"): the newest six rows' text, and how many entries there are.
+const shiftLog = async ($: Engine) => {
+  await run($, 'xrm')
+  await settle()
+  const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: 'xray-mod', props: { title: 'Context', isFocused: true, bodyColumns: 160, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } as never })
+  const client = (await ui.findAll({ type: 'Client' })).find(one => one.key === 'shifts') as { props?: { props?: { rows: { text: string }[]; total: number } } } | undefined
+  await ui.unmount()
+
+  return { total: client?.props?.props?.total ?? 0, rows: client?.props?.props?.rows.map(row => row.text) ?? [] }
+}
+
+// One whole turn: started, `requests` steps, `grow` run between the first
+// step and the end (what the turn added to Messages), completed, and the
+// engine's after-turn measure let run.
+const turn = async ($: Engine, turnId: string, requests: number, grow: () => void = () => undefined) => {
+  await $.turn.start({ text: 'go', turnId })
+  await step($, turnId, 0)
+  grow()
+  for (let index = 1; index < requests; index += 1) await step($, turnId, index)
+  await $.turn.complete({ turnId, answer: '', durationMs: 1, isAborted: false, reason: 'answer' })
+  await $.session.measure({ changed: ['context'] } as never)
+  await settle()
+}
+
+// Final review re-review RE1: in exact mode a turn's end counts full and a
+// second request counts summary; each change is logged once, at its own size.
+test('T18 exact mode logs each real change once: three turns of +1.0k, then +2.0k mid-turn and +300 at its end', async ($, on) => {
+  let messages = 10_000
+  standUp(on, detail => (detail === 'full' ? breakdown(messages, 40_000) : breakdown(messages, 40_600)))
+  await turn($, 't0', 2) // both details counted once: their baselines set
+  for (const turnId of ['t1', 't2', 't3']) await turn($, turnId, 1, () => { messages += 1_000 })
+  // t4 by hand: a 2,000-token read between its two requests, then a
+  // 300-token answer after them, before its end count
+  await $.turn.start({ text: 'go', turnId: 't4' })
+  await step($, 't4', 0)
+  messages += 2_000
+  await step($, 't4', 1)
+  await settle()
+  messages += 300
+  await $.turn.complete({ turnId: 't4', answer: '', durationMs: 1, isAborted: false, reason: 'answer' })
+  await $.session.measure({ changed: ['context'] } as never)
+  await settle()
+  const { total, rows } = await shiftLog($)
+  expect(rows.map(row => row.replace(/^\S+ /, ''))).toEqual([
+    'turn end → Messages +300',
+    'between requests → Messages +2.0k',
+    'turn end → Messages +1.0k',
+    'turn end → Messages +1.0k',
+    'turn end → Messages +1.0k',
+  ])
+  expect(total).toBe(5)
+})
+
+// RE2: a compaction whose result carries the key `skip` with no value did
+// compact, so the table is rebased as for any other.
+test('T18 a compaction answered with skip: undefined still rebases the table', async ($, on) => {
+  let messages = 120_000
+  standUp(on, () => breakdown(messages), e => ({ messages: e.messages, skip: undefined }))
+  for (let index = 0; index < 4; index += 1) await call($, `old-${index}`, 'Bash', 100_000)
+  messages = 5_000
+  await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'summary', toolUses: [] }] })
+  await settle()
+  messages = 6_000
+  await call($, 'new-read', 'Read', 4_000)
+  const table = await run($, 'xray-mod-attribution')
+  expect(table).not.toContain('Bash')
+  expect(table).toMatch(/Read\s+—?\s*1\.0k/)
+})
+
+// RE4: with only full counts taken (one request a turn), a compaction's own
+// count still logs the drop.
+test('T18 after full counts only, a compaction logs the Messages drop', async ($, on) => {
+  let messages = 120_000
+  standUp(on, () => breakdown(messages))
+  for (const turnId of ['t1', 't2']) await turn($, turnId, 1, () => { messages += 1_000 })
+  messages = 5_000
+  await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'summary', toolUses: [] }] })
+  await settle()
+  const { rows } = await shiftLog($)
+  expect(rows[0]).toMatch(/compaction \(manual\) → Messages -117\.0k$/)
 })
