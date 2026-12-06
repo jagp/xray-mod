@@ -33,6 +33,10 @@ test('T16 the footer pill inverts its wave while a measurement runs, then shows 
   const label = async () => JSON.stringify(await ui.drawn())
   expect(await label()).toContain('⋐∽⋑ context') // measuring, nothing measured yet
 
+  // The opening count is exact (a full breakdown), and the first of its
+  // kind takes a summary alongside it (register.tsx#settleCount): two to land.
+  land()
+  await settle()
   land()
   await settle()
   expect(await label()).toContain('⋐∿⋑ 27%')

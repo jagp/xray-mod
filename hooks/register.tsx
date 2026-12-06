@@ -685,6 +685,45 @@ export const advanceBaselines = (baselines: Baselines, detail: 'summary' | 'full
   }
 }
 
+// A count's logged rows and the baselines after it (T18, re-review F3).
+// Both baselines must be seeded at one moment: seeded apart, whatever the
+// window grew in between bounces from one to the other on every later pair
+// of counts (a mid-turn entry 10k low, the turn's end 10k high, for ever).
+// A summary count sends no requests, so a full count that finds either
+// baseline missing takes one too (`companion`, the same moment's summary):
+//   1. a full count with a companion: its deltas are against the full
+//      baseline if there is one, else the summary side's (companion against
+//      the summary baseline), else none; both baselines become this moment
+//   2. a summary count with no baseline of its own while a full one exists
+//      (a snapshot from before T18): logs nothing and seeds nothing, so the
+//      next full count seeds both together (1)
+//   3. otherwise: diffed against its own baseline, which advances the
+//      other's too (advanceBaselines)
+type Counted = Omit<Row, 'delta'>[]
+export const settleCount = (
+  baselines: Baselines,
+  detail: 'summary' | 'full',
+  counted: Counted,
+  companion?: Counted,
+): { rows: Row[]; baselines: Baselines } => {
+  const still = (rows: Counted) => rows.map(row => ({ ...row, delta: 0 }))
+  if (detail === 'full' && companion) { //                                      1
+    const side = baselines.full
+      ? diffRows(counted, { rows: baselines.full })
+      : diffRows(companion, baselines.summary ? { rows: baselines.summary } : null)
+    const delta = new Map(side.map(row => [row.name, row.delta]))
+
+    return {
+      rows: counted.map(row => ({ ...row, delta: delta.get(row.name) ?? 0 })),
+      baselines: { full: still(counted), summary: still(companion) },
+    }
+  }
+  if (detail === 'summary' && !baselines.summary && baselines.full) return { rows: still(counted), baselines } // 2
+  const rows = diffRows(counted, baselines[detail] ? { rows: baselines[detail] } : null) // 3
+
+  return { rows, baselines: advanceBaselines(baselines, detail, rows) }
+}
+
 // Each row's change against `previous`'s rows (none: no change anywhere).
 export const diffRows = (
   rows: Omit<Row, 'delta'>[],
@@ -745,14 +784,15 @@ const measure = async (
   // and at the turn's end. So each detail keeps a baseline of its own
   // (Snapshot.baselines, advanceBaselines above), meaning "what has been reported, as this detail
   // counts it"; a count is diffed against its own, and the deltas it logs
-  // advance the other's too, so a change is reported once.
+  // advance the other's too, so a change is reported once. Both are seeded
+  // at one moment (settleCount): a full count missing either takes a
+  // summary count alongside.
   const previous = await read($, snapshot)
   const baselines = baselinesOf(previous)
-  const base = baselines[detail]
-  const rows = diffRows(
-    b.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens })),
-    base ? { rows: base } : null,
-  )
+  const categoriesOf = (counted: typeof b) => counted.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens }))
+  const isSeeding = detail === 'full' && !(baselines.full && baselines.summary)
+  const alongside = isSeeding ? (await $.session.usage({ breakdown: 'summary' })).context.breakdown : undefined
+  const { rows, baselines: settled } = settleCount(baselines, detail, categoriesOf(b), alongside && categoriesOf(alongside))
 
   const at = await $.clock.now()
   const next: Snapshot = {
@@ -764,7 +804,7 @@ const measure = async (
     percent: b.percentage,
     autoCompactAt: b.autoCompactThreshold,
     rows,
-    baselines: advanceBaselines(baselines, detail, rows),
+    baselines: settled,
     // Just what buildTable reads, copied field by field so the stored value
     // stays small: deferred MCP schemas sit outside the window and are dropped,
     // but every server's two names are kept first (mcpServers), loaded or not.
