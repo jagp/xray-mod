@@ -743,7 +743,7 @@ const measure = async (
   // full one read the same window differently (Checkpoint B: hundreds to
   // thousands of tokens apart), and exact mode alternates them, mid-turn
   // and at the turn's end. So each detail keeps a baseline of its own
-  // (shiftBaselines), meaning "what has been reported, as this detail
+  // (Snapshot.baselines, advanceBaselines above), meaning "what has been reported, as this detail
   // counts it"; a count is diffed against its own, and the deltas it logs
   // advance the other's too, so a change is reported once.
   const previous = await read($, snapshot)
