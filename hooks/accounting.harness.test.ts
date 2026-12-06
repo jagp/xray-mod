@@ -219,3 +219,43 @@ test('T18 after full counts only, a compaction logs the Messages drop', async ($
   const { rows } = await shiftLog($)
   expect(rows[0]).toMatch(/compaction \(manual\) → Messages -117\.0k$/)
 })
+
+// A tool-using turn: a read of `mid` tokens between its two requests (a
+// summary count), then an answer of `end` before its end count (exact: full).
+const toolTurn = async ($: Engine, turnId: string, grow: (by: number) => void, mid: number, end: number) => {
+  await $.turn.start({ text: 'go', turnId })
+  await step($, turnId, 0)
+  grow(mid)
+  await step($, turnId, 1)
+  await settle()
+  grow(end)
+  await $.turn.complete({ turnId, answer: '', durationMs: 1, isAborted: false, reason: 'answer' })
+  await $.session.measure({ changed: ['context'] } as never)
+  await settle()
+}
+
+// Re-review F3, the seeding gap: with the pane opened first (a full count)
+// or never (the first count a mid-turn summary one), each change is still
+// logged once at its real size, from the first tool-using turn on.
+for (const isOpenedFirst of [true, false]) {
+  test(`T18 exact mode, pane ${isOpenedFirst ? 'opened first' : 'never opened'}: every tool turn's growth is logged at its real size`, async ($, on) => {
+    let messages = 10_000
+    standUp(on, detail => (detail === 'full' ? breakdown(messages, 40_000) : breakdown(messages, 40_600)))
+    const grow = (by: number) => { messages += by }
+    if (isOpenedFirst) { await run($, 'xrm'); await settle() }
+    await toolTurn($, 't1', grow, 10_000, 300)
+    await toolTurn($, 't2', grow, 1_500, 200)
+    await toolTurn($, 't3', grow, 1_000, 200)
+    const { rows } = await shiftLog($)
+    // Newest first. Never opened, t1's mid-turn count is the session's
+    // first: nothing to diff against, so its +10.0k logs no entry.
+    expect(rows.map(row => row.replace(/^\S+ /, ''))).toEqual([
+      'turn end → Messages +200',
+      'between requests → Messages +1.0k',
+      'turn end → Messages +200',
+      'between requests → Messages +1.5k',
+      'turn end → Messages +300',
+      ...(isOpenedFirst ? ['between requests → Messages +10.0k'] : []),
+    ])
+  })
+}
