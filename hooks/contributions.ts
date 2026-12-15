@@ -90,6 +90,14 @@ const GROUP_OF_SOURCE: Record<Source, Group> = {
   other: 'conversation',
 }
 
+// A Conversation source's row label: the source named too ("assistant
+// text", "other command"), except where the two are the same word
+// ("prompt", not "prompt prompt"). Undefined for a source that isn't
+// Conversation's. Shared with the Conversation rows' kept texts (T20,
+// register.tsx#keepSpoken), so a row and its texts are found by one name.
+export const conversationLabel = (source: Source, item: string): string | undefined =>
+  GROUP_OF_SOURCE[source] !== 'conversation' ? undefined : item === source ? source : `${source} ${item}`
+
 // Reconcile estimated active tokens against the real Messages row:
 //   - estimates within Messages: keep them (scale 1); the rest is unattributed
 //   - estimates above Messages: shrink every item by the same factor so they
@@ -191,14 +199,11 @@ export const buildTable = (breakdown: BreakdownInput, tally: Readonly<Record<str
   for (const entry of entries) {
     const tokens = Math.round((entry.chars / CHARS_PER_TOKEN) * scale)
     const target = GROUP_OF_SOURCE[entry.source]
-    // Conversation rows name their source too ("assistant text", "other command"),
-    // except where the two are the same word ("prompt", not "prompt prompt").
-    // An MCP call lands on its server's listed name when the breakdown knows it.
+    // Conversation rows name their source too (conversationLabel). An MCP
+    // call lands on its server's listed name when the breakdown knows it.
     const label =
       target === 'mcp' ? servers[entry.item] ?? entry.item
-      : target !== 'conversation' ? entry.item
-      : entry.item === entry.source ? entry.source
-      : `${entry.source} ${entry.item}`
+      : conversationLabel(entry.source, entry.item) ?? entry.item
     const child = childOf(group(target), label)
     child.active += tokens
     child.calls += entry.calls

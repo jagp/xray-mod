@@ -3,10 +3,12 @@ import type { EngineInterface, Hook, Register, SessionMessage, ToolInfo, UiOpenR
 
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
-import { buildTable, mcpServerNames, rebaseTally } from './contributions'
+import { buildTable, conversationLabel, mcpServerNames, rebaseTally } from './contributions'
+import { conversationDocument, keep, sinceSeq, textOf } from './conversation-content'
+import type { Spoken } from './conversation-content'
 import { autocompactText, columnBadges, pillLabel, tabLabels, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
 import type { CountMode, JumpTarget } from './display'
-import type { Row as AttributionRow } from './attribution'
+import type { Contribution, Row as AttributionRow } from './attribution'
 import { cutName, deferredLine, fitLabelWidth, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
@@ -484,7 +486,7 @@ const readMessages = async ($: EngineInterface): Promise<ViewDocument> => {
   }
 }
 
-// --- The Window tab's item viewport (T9 memory, T10 skills, T11 tools, T13 agents)
+// --- The Window tab's item viewport (T9 memory, T10 skills, T11 tools, T13 agents, T20 conversation)
 // One viewport, under the table item row it opens from, over that item's
 // text: a memory file's, read from disk; a skill's runs, or an MCP server's
 // or a built-in tool's calls, read from the transcript. The text lives in the viewport cache (viewport-host.ts),
@@ -492,7 +494,7 @@ const readMessages = async ($: EngineInterface): Promise<ViewDocument> => {
 const ITEM_KEY = 'item'
 const ITEM_HEIGHT = 12
 // The table groups whose items open a viewport (contributions.ts LABELS keys).
-const OPENS = new Set(['memory', 'skill', 'mcp', 'tool', 'agent'])
+const OPENS = new Set(['memory', 'skill', 'mcp', 'tool', 'agent', 'conversation'])
 // The most of a memory file one read takes; a longer file shows this much
 // and a note (display.ts#memoryDocument). Memory files run a few KiB.
 const MEMORY_READ_BYTES = 256 * 1024
@@ -607,12 +609,14 @@ const readSkill = ($: EngineInterface, name: string): Promise<ViewDocument> =>
 
 // An openable item row's document, by its group: a memory file's text (its
 // path is the row's source), a skill's runs (its name is the label), an
-// agent type's agents (`agentSource`: its breakdown source), else a tool
-// row's calls (`names`, as readTools takes them).
+// agent type's agents (`agentSource`: its breakdown source), a
+// Conversation item's kept texts (T20: spoken), else a tool row's calls
+// (`names`, as readTools takes them).
 const readItem = ($: EngineInterface, row: ViewRow, names: ReadonlySet<string>, agentSource?: string): Promise<ViewDocument> =>
   row.groupKey === 'memory' && row.source ? readMemory($, row.source)
   : row.groupKey === 'skill' ? readSkill($, row.label)
   : row.groupKey === 'agent' ? readAgents($, row.label, agentSource)
+  : row.groupKey === 'conversation' ? Promise.resolve(conversationDocument(row.label, spoken.get(row.label) ?? []))
   : readTools($, row, names)
 
 // Where a step ends:
@@ -677,10 +681,14 @@ const attribution = atom(
 //      its chars to the running total (runningTotal)
 // Main-loop rows only (T18): a subagent's rows are in its own window, not
 // the main one this tally reconciles against (the append hook keeps them out).
-const recordRow = ($: EngineInterface, row: AttributionRow, uuid: string | undefined) =>
-  update($, attribution, stored => {
+// Resolves to the row's contributions (the Conversation rows keep its text
+// by them: keepSpoken).
+const recordRow = async ($: EngineInterface, row: AttributionRow, uuid: string | undefined): Promise<Contribution[]> => {
+  let contributions: Contribution[] = []
+  await update($, attribution, stored => {
     const { ledger, tally, lastUuid } = stored
     const out = classify(row, ledger) //                                      1
+    contributions = out.contributions
     const next = { ...tally }
     for (const part of out.contributions) {
       const key = `${part.source}:${part.item}`
@@ -697,6 +705,27 @@ const recordRow = ($: EngineInterface, row: AttributionRow, uuid: string | undef
 
     return { ...stored, ledger: out.ledger, tally: next, lastUuid: uuid ?? lastUuid, total: runningTotal(stored) + added } // 5
   })
+
+  return contributions
+}
+
+// --- The Conversation rows' kept texts (T20, conversation-content.ts) ------
+// By the row's label, newest last; module memory, as the viewport cache is.
+const spoken = new Map<string, Spoken[]>()
+// The last sequence number given out: a compaction keeps what came after
+// the number it read as it began (sinceSeq).
+let spokenSeq = 0
+
+// Keep a stored row's text under each Conversation item its contributions
+// went to (a row goes to one at most: classify() files a row's text once).
+const keepSpoken = (contributions: readonly Contribution[], text: string) => {
+  for (const part of contributions) {
+    const label = conversationLabel(part.source, part.item)
+    if (label === undefined || text === '') continue
+    spokenSeq += 1
+    spoken.set(label, keep(spoken.get(label) ?? [], spokenSeq, text))
+  }
+}
 
 // The two details' baselines (T18): stored, or for a snapshot from before
 // them, its own rows as its detail's.
@@ -1186,13 +1215,14 @@ export const register: Register = (on, options) => {
   //      reconciles against, and must not share the main loop's call links
   //      (T18)
   //   3. a main-loop row: classified into the tally, its uuid the turn
-  //      ledger's anchor (the one $.session.messages({ after }) reads on from)
+  //      ledger's anchor (the one $.session.messages({ after }) reads on from),
+  //      and its text kept when it went to a Conversation item (keepSpoken)
   // Observe only; a failure here must never cost the session a row.
   on('session.append', async ($, e, next) => {
     const stored = await next(e)
     if (e.door === 'queue') return stored //                                                    1
     if (e.agentId) await update($, attribution, all => ({ ...all, agentRows: (all.agentRows ?? 0) + 1 })) // 2
-    else await recordRow($, toRow(e), stored.uuid) //                                           3
+    else keepSpoken(await recordRow($, toRow(e), stored.uuid), textOf(e.message.content)) //    3
 
     return stored
   }).catch(($, e, next) => next(e))
@@ -1363,9 +1393,11 @@ export const register: Register = (on, options) => {
   //   2. the open viewports read afresh, a count queued, the windows sealed
   on('session.compact', async ($, e, next) => {
     const before = e.agentId ? undefined : (await read($, attribution)).tally
+    const seqBefore = spokenSeq
     const done = await next(e)
     if (!e.agentId && e.trigger !== 'precompute' && done.skip === undefined && before) {
       await quietly(() => update($, attribution, all => ({ ...all, tally: rebaseTally(all.tally, before) }))) // 1
+      for (const [label, list] of spoken) spoken.set(label, sinceSeq(list, seqBefore)) // the kept texts likewise (T20)
       forgetViewport(STEP_KEY) // an open step's rows were read before: read it afresh
       forgetViewport(ITEM_KEY) //  so were an open skill's or tool's calls: renumbered from what is kept
       forgetViewport(MESSAGES_KEY) // and the Messages tab's rows
@@ -1513,8 +1545,12 @@ export const register: Register = (on, options) => {
       // An agent's own rows aren't tallied (they're in its own window): its
       // row reads again as one of them lands (agentRows), or a main-loop row
       // does (the running total: its Agent call's result among them).
+      // A Conversation row reads again as a text is kept for it (its last
+      // sequence number), or a compaction drops some (their count).
+      const kept = spoken.get(row.label) ?? []
       const chars = row.groupKey === 'agent'
         ? `${runningTotal(stored)}+${stored.agentRows ?? 0}`
+        : row.groupKey === 'conversation' ? `${kept.at(-1)?.seq ?? 0}/${kept.length}`
         : [...names].reduce((sum, name) => sum + (tally[`${row.groupKey}:${name}`]?.chars ?? 0), 0)
       const agentSource = snap.breakdown.agents.find(agent => agent.agentType === row.label)?.source
       const entry = await laidOut(ITEM_KEY, `${row.key}/${row.static}/${chars}`, columns, ITEM_HEIGHT, () => readItem($, row, names, agentSource))
@@ -1526,7 +1562,7 @@ export const register: Register = (on, options) => {
     // One table row as items (drawBlocks draws them):
     //   1. a group with items, or a closing row: a line whose press flips
     //      the group (its id is the row's key, the fallback Button's key)
-    //   2. a memory file, a skill, a tool or an agent type in the live window: a line (it pans with
+    //   2. a memory file, a skill, a tool, an agent type or a Conversation item (T20) in the live window: a line (it pans with
     //      the table) whose press opens its text beneath it; open, the
     //      viewport follows, then on the terminal, when the item has a file
     //      (a memory file's path; a skill's SKILL.md once it has run:
