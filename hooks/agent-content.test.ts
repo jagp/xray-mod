@@ -13,6 +13,27 @@ test("the definition is looked for where its source says, and not for a plugin's
   expect(definitionPaths('userSettings', 'reviewer', '/repo', undefined)).toEqual([])
 })
 
+test("an agent's own rows run newest first, each row's sections in their order (T30)", () => {
+  const document = agentDocument('Explore', [{
+    info: agent('a1', 1),
+    rows: [
+      { role: 'assistant', text: 'Looking.', toolUses: [] },
+      { role: 'assistant', text: 'Found it.', toolUses: [{ tool_use_id: 't1', tool: 'Read', input: { file_path: 'a.ts' }, text: 'body' }] },
+    ],
+  }], undefined)
+  expect(document.title).toBe('Explore · newest first') // one agent, two rows: the order is said
+  expect(document.sections.map(one => [one.heading, one.body])).toEqual([
+    ['a1 · running · 1200 tokens', 'a1 is reading'],
+    ['response', 'Found it.'],
+    ['Read · input', JSON.stringify({ file_path: 'a.ts' }, null, 2)],
+    ['Read · result', 'body'],
+    ['response', 'Looking.'],
+    [undefined, 'No definition file found (a plugin agent is not looked for).'],
+  ])
+  expect(agentDocument('Explore', [{ info: agent('a1', 1), rows: [{ role: 'assistant', text: 'Hi.', toolUses: [] }] }], undefined).title)
+    .toBe('Explore') // one agent, one row: no order to say
+})
+
 test('agents newest first: a status, what it is doing, then its conversation; the definition last', () => {
   const document = agentDocument('Explore', [
     { info: agent('a1', 1, { name: 'first', model: 'm' }), rows: [{ role: 'assistant', text: 'Found it.', toolUses: [] }] },

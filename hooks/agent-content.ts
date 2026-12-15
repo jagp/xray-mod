@@ -46,12 +46,14 @@ const statusLine = (info: AgentInfo): string =>
   [info.name ?? info.id, info.status, `${info.tokenCount} tokens`, info.model].filter(Boolean).join(' · ')
 
 // The row's document:
-//   1. titled by the agent type; with more than one agent shown, that
-//      they run newest first (T27; each one's own rows run oldest first,
-//      as a conversation reads)
+//   1. titled by the agent type; with more than one agent shown, or more
+//      than one row in an agent's conversation, that they run newest first
+//      (T27; T30: an agent's own rows too, its latest work at the top)
 //   2. its agents, newest first, at most AGENTS_SHOWN: each a status section
 //      (the status line, then what it is doing), then its conversation's
-//      newest rows, or a line saying it can't be read
+//      newest rows, newest first (each row's own sections keep their
+//      order: what it said, then its calls), or a line saying it can't be
+//      read
 //   3. more agents than that: a line counting the older ones
 //   4. none listed: a line saying so (the engine drops an ended agent)
 //   5. its definition file's text, or why there is none
@@ -65,7 +67,7 @@ export const agentDocument = (
   const sections: Section[] = [
     ...newest.flatMap(({ info, rows }): Section[] => [ //                                                         2
       { heading: statusLine(info), mode: 'text', body: info.label },
-      ...(rows === undefined ? [{ mode: 'text' as const, body: "Can't read its conversation." }] : stepSections(rows)),
+      ...(rows === undefined ? [{ mode: 'text' as const, body: "Can't read its conversation." }] : stepSections([...rows].reverse())), // T30
     ]),
     ...(older > 0 ? [{ mode: 'text' as const, body: `${older} older agent${older === 1 ? '' : 's'} not shown.` }] : []), // 3
     ...(agents.length === 0 ? [{ mode: 'text' as const, body: 'No agent of this type listed (an ended one is dropped after a while).' }] : []), // 4
@@ -74,5 +76,7 @@ export const agentDocument = (
       : { mode: 'text', body: 'No definition file found (a plugin agent is not looked for).' },
   ]
 
-  return { title: newest.length > 1 ? newestFirst(type) : type, sections } //                                    1 (its order: T27)
+  const ordered = newest.length > 1 || newest.some(({ rows }) => (rows?.length ?? 0) > 1)
+
+  return { title: ordered ? newestFirst(type) : type, sections } //                                                1 (its order: T27, T30)
 }
