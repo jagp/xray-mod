@@ -30,6 +30,9 @@ export type ViewRow = {
   // An item a press opens a viewport under (the pane decides: register.tsx#rowItems,
   // T25); its marker then says so. Absent: an item nothing opens.
   opens?: true
+  // An open group whose items (two or more) run largest first (T33): its
+  // name says so where the name column has room for the whole note.
+  isBySize?: true
 }
 
 // The default name-column width (the command's), and the number columns'.
@@ -62,9 +65,9 @@ export const clampLabelWidth = (width: number): number => Math.min(60, Math.max(
 //   1. every group, in the table's own order
 //   2. under an open group, its items (largest first, as buildTable sorted them),
 //      cut to `childLimit` (the command shows a top 3; the pane shows all);
-//      an open group with more than one item says that order after its name
-//      (T33, owner 2026-12-15: items "which have a parent or ancestor"),
-//      where a narrow name column cuts the note before the name
+//      an open group with more than one item is marked `isBySize`, so its
+//      name says that order (T33, owner 2026-12-15: items "which have a
+//      parent or ancestor"; formatParts adds the note where it fits)
 //   3. memory-file items show the tail of their path and keep the full path
 //      as their source (not a snapshot's folded "… N more" row)
 //   4. a long open list (over CLOSE_ROW_AFTER items) ends with a closing row
@@ -75,8 +78,10 @@ export const visibleRows = (
 ): ViewRow[] =>
   table.nodes.flatMap(group => {
     const open = group.children.length > 0 && isOpen(group.key)
-    const label = open && group.children.length > 1 ? largestFirst(group.label) : group.label
-    const head = toRow(group, 'group', group.key, label, open) //                  1, 2
+    const head = {
+      ...toRow(group, 'group', group.key, group.label, open), //                    1
+      ...(open && group.children.length > 1 ? { isBySize: true as const } : {}), // 2
+    }
     if (!open) return [head]
 
     const isMemory = group.key === 'memory'
@@ -89,7 +94,7 @@ export const visibleRows = (
     })
     const foot: ViewRow[] =
       items.length > CLOSE_ROW_AFTER //                                              4
-        ? [{ ...head, kind: 'close', key: `${group.key}#close`, label: group.label, static: 0, active: 0, calls: 0, isInferred: false }]
+        ? [{ ...head, kind: 'close', key: `${group.key}#close`, isBySize: undefined, static: 0, active: 0, calls: 0, isInferred: false }]
         : []
 
     return [head, ...items, ...foot]
@@ -121,7 +126,10 @@ const nameCell = (name: string, marker: string, labelWidth: number) =>
 //     "  · " for an item, so it doesn't read as something that opens;
 //     "  ▸ " / "  ▾ " for an item that does (`opens`: T25, owner 2026-12-15:
 //     openable and plain items "render exactly the same"); ▴ for the closing row
-//   - label: cut or padded to the name column's width, so numbers line up
+//   - label: cut or padded to the name column's width, so numbers line up;
+//     a group marked `isBySize` reads "Skills · largest first" when the
+//     whole note fits, else its bare name (a note cut mid-word reads worse
+//     than none: T33 review)
 //   - numbers: static, active, then ×N (calls that fed active) and ~ (some
 //     linked by arrival order); none on a closing row
 export const formatParts = (
@@ -134,7 +142,8 @@ export const formatParts = (
     : row.kind === 'close' ? '▴ '
     : row.hasChildren ? (row.isOpen ? '▾ ' : '▸ ')
     : '  '
-  const label = nameCell(row.label, marker, labelWidth)
+  const noted = row.isBySize ? largestFirst(row.label) : row.label
+  const label = nameCell(noted.length <= labelWidth - marker.length ? noted : row.label, marker, labelWidth)
   const numbers =
     row.kind === 'close' ? ''
     : `${cell(row.static, fmt)}${cell(row.active, fmt)}` +
