@@ -37,6 +37,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     // Box INDENT columns in.
     const frame = (await ui.findAll({ type: 'Box' })).find(box => box.key === 'step/frame')
     expect(frame?.props.marginLeft).toBe(INDENT)
+    expect(frame?.props.flexDirection).toBe('column') // a row Box would size the Client to what it last drew (review finding 3)
     const total = /1–12\/(\d+)/.exec(first)?.[1]
     expect(Number(total)).toBeGreaterThan(12)
 
@@ -69,11 +70,13 @@ test("a narrow pane's step viewport keeps its title controls on one row", async 
   await ui.press({ key: 'tab-turns' })
   await pressRow(ui, 'turn/t1')
   await pressRow(ui, 'turn/t1/0')
-  await ui.resize({ columns: 30, rows: 13, in: 'step' }) // the surface lays its region out
+  // The surface lays its region out: the pane less the indent (28 of 30),
+  // its title, twelve rows and the foot (14).
+  await ui.resize({ columns: 30 - INDENT, rows: 14, in: 'step' })
   const drawn = (await ui.drawn({ in: 'step' })) as { children: { children: string[] }[] }
   const title = drawn.children[0]?.children[0] ?? ''
   expect(title.endsWith('[open] [copy]')).toBe(true)
-  expect(title.length).toBeLessThanOrEqual(30)
+  expect(title.length).toBeLessThanOrEqual(30 - INDENT)
   await ui.unmount()
 })
 

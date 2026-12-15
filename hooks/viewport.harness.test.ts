@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { DEMO_DOCUMENT, DEMO_PANE } from './register'
-import { documentText, framedWidth, layout } from './viewport-layout'
+import { documentText, framedWidth, INDENT, layout, RULE } from './viewport-layout'
 import { PAN_STEP, titleBar } from './viewport-model'
 
 // T1 checks a-f (finished in T6), end to end through the engine's test kit:
@@ -85,8 +85,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
     // (d) the ▾ marker collapses to the title row and back: the only toggle
     // (no [−]/[+] control: T22). Open, the body is framed (T21): each row
     // behind the rule, a foot under them; collapsed, neither
-    expect(await drawnText(ui)).toContain('│ ')
-    expect(await drawnText(ui)).toContain('└─')
+    // (the demo's code rows carry the gutter's own " │ ", so each body row
+    // is checked to START with the rule; the foot is the last drawn row)
+    const drawnRows = async () =>
+      ((await ui.drawn({ in: KEY })) as { children: { children: string[] }[] }).children.map(one => one.children[0] ?? '')
+    const openRows = await drawnRows()
+    expect(openRows.slice(1, -1).every(row => row.startsWith(RULE))).toBe(true)
+    expect(openRows.at(-1)?.startsWith('└─')).toBe(true)
     await ui.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: KEY }) // the ▾ marker
     expect(await drawnText(ui)).toContain('▸ demo')
     expect(await drawnText(ui)).not.toContain('Viewport demo')
@@ -123,6 +128,17 @@ test('T6 viewport on mobile: no Client, the same slice as rows, page buttons', a
   expect(await ui.findAll({ type: 'Client' })).toHaveLength(0)
   expect(await text()).toContain(`▾ demo  1–12/${TOTAL}`)
   expect(await text()).toContain('Viewport demo')
+  // Framed as the Client is (T21, T28): INDENT columns in, each body row
+  // behind the rule, one foot under them, held to one row (the wheel's
+  // shiftRowsBelow counts it).
+  expect((await ui.find({ key: 'demo' } as never))?.props.marginLeft).toBe(INDENT)
+  const all = (await ui.findAll({ type: 'Text' })).map(one => one.text ?? '')
+  const title = all.findIndex(one => one.startsWith('▾ demo'))
+  expect(all.slice(title + 1, title + 13).every(one => one.startsWith(RULE))).toBe(true) // the twelve body rows
+  expect(all[title + 13]?.startsWith('└')).toBe(true) //                                    then the foot
+  const feet = (await ui.findAll({ type: 'Text' })).filter(one => (one.text ?? '').startsWith('└'))
+  expect(feet).toHaveLength(1)
+  expect(feet[0]?.props).toMatchObject({ wrap: 'truncate-end', maxLines: 1 })
   // The fallback's buttons sit a cell apart (the terminal draws a faulted
   // Client's fallback too, and draws gapless Buttons touching).
   const buttonRow = (await ui.findAll({ type: 'Box' })).find(box =>

@@ -139,7 +139,7 @@ export const documentText = (document: ViewDocument): string =>
 // The leading rows that fit a budget: at most `rows` of them, and together
 // at most `chars` characters, each row counted as its drawn text plus
 // `rowCost` (what one Text row adds to a serialized tree: its type, key and
-// style props). A pane that draws a whole document keeps inside the
+// style props, with room for the frame's rule: framed). A pane that draws a whole document keeps inside the
 // engine's tree bounds this way (register.tsx, the pop-out).
 export const withinBudget = (
   rows: readonly LineRow[],

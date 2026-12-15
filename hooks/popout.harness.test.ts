@@ -56,6 +56,10 @@ test('T7 [open] opens the whole document in its own pane, laid out at its width'
   expect(texts[0]).toBe('demo') //                    the title line, its controls beside it
   expect(texts[1]?.startsWith(RULE)).toBe(true) //    every row behind the rule
   expect(texts.at(-1)).toBe(frameFoot(60)) //         and the foot under them
+  // Laid out to what the rule leaves (framedWidth), no row runs past the pane:
+  // a code row cut at 60 and then framed would be 62.
+  expect(Math.max(...texts.map(one => one.length))).toBeLessThanOrEqual(60)
+  expect(texts.some(one => one.length === 60)).toBe(true) // and the cut lines use all of it
   await pop.unmount()
   await demo.unmount()
   // (Its close forgetting the document is the ui.close hook's: the kit can't
@@ -95,7 +99,7 @@ test('T7 a pop-out the terminal is too narrow to place says why', async ($, on) 
 // T26: a click in the main pane's viewport gives the person that pane, so
 // the surface refuses the pop-out's `focus` and opens it as a tab behind;
 // the press must not look like it did nothing. A pop-out that is shown
-// says nothing. (That the surface refuses it is checked live.)
+// says nothing. (Whether the surface refuses it is a live check: OWNER-CHECKS #15.)
 for (const isShown of [false, true]) {
   test(`T26 a pop-out opened ${isShown ? 'in front' : 'behind the pane'} ${isShown ? 'says nothing' : 'says where it went'}`, async ($, on) => {
     const toasts: string[] = []

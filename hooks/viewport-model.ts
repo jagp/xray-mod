@@ -134,7 +134,7 @@ type Hit = { from: number; to: number; intent: Intent }
 //   2. wider than `columns`: the title is cut first (ledger.ts#fitLine), and
 //      when fewer than MIN_TITLE columns would be left for it the range goes
 //      too, so the controls fit on the row the clicks are tested on (down to
-//      21 columns: the marker and the controls alone)
+//      17 columns: the marker and the controls alone)
 //   3. append each control label, recording [from, to) columns as we go
 // Example: "▾ transcript  1–12/500  [open] [copy]"
 const MIN_TITLE = 8

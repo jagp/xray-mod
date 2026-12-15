@@ -329,12 +329,12 @@ const linesOf = (items: readonly PaneItem[]): LineSpec[] => items.flatMap(item =
 // Laid-out rows as Text rows, each styled as its layout says (a heading
 // bold, a fence or quote dim; a style a row lacks is left out, not drawn
 // false, which keeps a long pop-out's tree small), keyed under `key`: the fallback's body and
-// the pop-out's (viewport.tsx draws the same for the Client).
-// `isFramed`: each row behind the frame's rule (viewport-layout.ts#framed).
-const rowTexts = (Text: Elements['Text'], key: string, rows: readonly LineRow[], gutterWidth: number, isFramed = false) =>
+// the pop-out's (viewport.tsx draws the same for the Client), each behind
+// the frame's rule (viewport-layout.ts#framed).
+const rowTexts = (Text: Elements['Text'], key: string, rows: readonly LineRow[], gutterWidth: number) =>
   rows.map((row, index) => (
     <Text key={`${key}/row-${index}`} bold={row.style === 'heading' || undefined} dimColor={row.style === 'dim' || undefined}>
-      {isFramed ? framed(rowText(row, gutterWidth)) : rowText(row, gutterWidth)}
+      {framed(rowText(row, gutterWidth))}
     </Text>
   ))
 
@@ -348,8 +348,8 @@ const FRAME_ROWS = 2
 //   - anywhere else, or after that Client failed there (faulted): the same title and slice as plain rows, framed, then buttons
 //     for what the Client's keys and title controls do there: a page up or
 //     down, collapse, copy (each runs applyToViewport / copyViewport)
-// `columns`: the pane's width, which the title row is fitted to (0, not
-// laid out yet: no cut).
+// `columns`: the pane's width; the title row is fitted to the region the
+// indent leaves of it (0, not laid out yet: no cut).
 const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, key: string, props: ViewportProps, columns: number) => {
   const { Box, Text, Button } = elements
   // The region the viewport draws in: the pane less its indent (T28).
@@ -359,7 +359,10 @@ const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, 
     // takes only its rows; collapsed, the title row alone (viewport.tsx).
     const bodyRows = Math.min(props.height, props.total)
     return (
-      <Box key={`${key}/frame`} marginLeft={INDENT}>
+      // A column, as the fallback's is: in a row Box (Ink's default) the
+      // Client would be as wide as it last drew, and a collapsed one would
+      // reopen at its title's width (review, finding 3).
+      <Box key={`${key}/frame`} flexDirection="column" marginLeft={INDENT}>
         <elements.Client key={key} module="./viewport.tsx" props={props} height={props.collapsed ? 1 : bodyRows + FRAME_ROWS} />
       </Box>
     )
@@ -377,8 +380,9 @@ const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, 
   return (
     <Box key={key} flexDirection="column" marginLeft={INDENT}>
       <Text bold>{title}</Text>
-      {!props.collapsed && rowTexts(Text, key, props.rows, props.gutterWidth, true)}
-      {!props.collapsed && <Text key={`${key}/foot`} dimColor>{frameFoot(region > 0 ? region : 40)}</Text>}
+      {!props.collapsed && rowTexts(Text, key, props.rows, props.gutterWidth)}
+      {/* one row on every surface: the wheel counts on it (shiftRowsBelow) */}
+      {!props.collapsed && <Text key={`${key}/foot`} dimColor wrap="truncate-end" maxLines={1}>{frameFoot(region > 0 ? region : 40)}</Text>}
       {/* A cell apart: the terminal draws Buttons touching (a faulted Client lands here). */}
       <Box gap={1}>
         {canPage && <Button key={`${key}/up`} label="▲ page" onPress={() => scroll(-props.height)} />}
@@ -415,7 +419,7 @@ export const DEMO_DOCUMENT: ViewDocument = {
         '# Viewport demo',
         '- the wheel over it scrolls it; anywhere else scrolls the pane',
         '- click it, then up / down / page up / page down / home / end',
-        '- the ▾ marker or [−] collapses it; [copy] copies the whole document',
+        '- the ▾ marker collapses it; [copy] copies the whole document',
         '```',
         'a fenced block: dim, and cut like code',
         '```',
@@ -1022,7 +1026,7 @@ export const register: Register = (on, options) => {
   })
 
   // Draw the demo pane: hint, the viewport, then filler.
-  //   1. its document, laid out to the pane's width (cached: viewport-host.ts)
+  //   1. its document, laid out to the framed width of the pane (cached: viewport-host.ts)
   //   2. its state (offset, collapsed) -> the slice in view
   //   3. the viewport itself (drawViewport: a Client, or plain rows)
   on('ui.render', { component: 'Pane', requestId: DEMO_PANE }, async ($, e) => {
@@ -1130,8 +1134,8 @@ export const register: Register = (on, options) => {
           <Button key="pop/close" label="close" onPress={closePopout} />
           <Button key="pop/copy" label="copy" onPress={copyAll} />
         </Box>
-        {rowTexts(Text, 'pop', shownRows, gutterWidth, true) /*                                  2 */}
-        <Text key="pop/foot" dimColor>{frameFoot(columns > 0 ? columns : 40) /*                      3 */}</Text>
+        {rowTexts(Text, 'pop', shownRows, gutterWidth) /*                                        2 */}
+        <Text key="pop/foot" dimColor wrap="truncate-end" maxLines={1}>{frameFoot(columns > 0 ? columns : 40) /* 3 */}</Text>
         {hidden > 0 && <Text dimColor>{`… ${hidden} more rows: copy has them all.`}</Text>}
       </Box>
     )
@@ -1738,7 +1742,7 @@ export const register: Register = (on, options) => {
         if (!isPicked) continue
         stepBodyTop = PANE_HEAD_ROWS + items.length + 1 // under the viewport's title row
         items.push({ element: await stepViewport(turn, position) })
-        line({ text: STEP_NOTE, dim: true })
+        line({ text: `${' '.repeat(INDENT)}${STEP_NOTE}`, dim: true }) // under the indented viewport it closes (T28)
       }
       line({ text: totalLine(turn, fmt), dim: true })
       if (hasWindow(turn.turnId)) {
