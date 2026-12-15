@@ -98,10 +98,11 @@ test('T7 a pop-out the terminal is too narrow to place says why', async ($, on) 
 
 // T26: a click in the main pane's viewport gives the person that pane, so
 // the surface refuses the pop-out's `focus` and opens it as a tab behind;
-// the press must not look like it did nothing. A pop-out that is shown
-// says nothing. (Whether the surface refuses it is a live check: OWNER-CHECKS #15.)
+// the press must not look like it did nothing. The demo pane's viewport,
+// with no Context pane to fall back to, says where it went; one shown says
+// nothing. (Whether the surface refuses it is a live check: OWNER-CHECKS.)
 for (const isShown of [false, true]) {
-  test(`T26 a pop-out opened ${isShown ? 'in front' : 'behind the pane'} ${isShown ? 'says nothing' : 'says where it went'}`, async ($, on) => {
+  test(`T26 a demo pop-out opened ${isShown ? 'in front' : 'behind the pane'} ${isShown ? 'says nothing' : 'says where it went'}`, async ($, on) => {
     const toasts: string[] = []
     on('ui.open', () => ({ value: { isPlaced: true as const } }))
     on('ui.panes', () => ({ value: [{ id: POP_PANE, title: 'demo', isShown, isFocused: false, isPlaced: true }] }))
@@ -112,6 +113,52 @@ for (const isShown of [false, true]) {
     await demo.unmount()
   })
 }
+
+// T32 (owner 2026-12-15: "yes try the back control"): a Context pane
+// viewport's pop-out that opened behind is closed again, and its document
+// drawn in the Context pane as a page, with back and copy on its title
+// line; back returns to the tab it came from, as it was left.
+test('T32 a pop-out behind the pane becomes a page in the Context pane, and back returns to the tab', async ($, on) => {
+  const closes: string[] = []
+  const copies: string[] = []
+  on('ui.panes', () => ({ value: [{ id: POP_PANE, title: 'step', isShown: false, isFocused: false, isPlaced: true }] }))
+  on('ui.close', (_, e) => (closes.push(e.id), { value: undefined }) as never)
+  on('ui.copy', (_, e) => (copies.push(e.text), { value: { isCopied: true as const } }))
+  on('ui.toast', () => ({ value: undefined }))
+  const kit = await stepViewKit($, on)
+  await readThenAnswer(kit, $)
+  const ui = await kit.mount('mobile')
+  await ui.press({ key: 'tab-turns' })
+  await pressRow(ui, 'turn/t1')
+  await pressRow(ui, 'turn/t1/0')
+  await ui.press({ key: 'step/open' })
+  expect(closes).toEqual([POP_PANE]) // no stray tab left behind
+
+  const page = (await ui.findAll({ type: 'Text' })).map(one => one.text ?? '')
+  expect(page.join('\n')).toContain('Read · input')
+  expect(page.join('\n')).not.toContain('newest turn first') // the tabs gave way to the page
+  expect(page[1]?.startsWith(RULE)).toBe(true) // framed, as the pop-out is
+  const labels = (await ui.findAll({ type: 'Button' })).map(one => one.text)
+  expect(labels).toEqual(['back', 'copy'])
+  await ui.press({ key: 'read/copy' })
+  expect(copies.at(-1)).toContain('Read · input')
+
+  // The page is plain rows: a tick where the step's viewport body was drawn
+  // scrolls the pane itself, not the viewport hidden behind the page.
+  for (const row of [8, 9, 12]) {
+    const before = kit.paneScrolls()
+    await kit.scrollAt(row, 3)
+    expect(kit.paneScrolls()).toBe(before + 1)
+  }
+
+  await ui.press({ key: 'read/back' })
+  const back = (await ui.findAll({ type: 'Button' })).map(one => one.text)
+  expect(back).not.toContain('back') // the page is gone
+  expect(back.some(label => label?.includes('Turns'))).toBe(true) // the tabs are back
+  await ui.press({ key: 'step/open' }) // and the step's viewport is still open on the Turns tab
+  expect(closes).toEqual([POP_PANE, POP_PANE])
+  await ui.unmount()
+})
 
 // One turn whose single step's Read returned `result`; that step's viewport
 // open (on mobile: its fallback's buttons) and popped out, and the pop-out

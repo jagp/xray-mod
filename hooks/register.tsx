@@ -63,6 +63,7 @@ const itemView = atom({ plugin: 'xray-mod', key: 'itemView' } as const, null)
 const skillFiles = atom({ plugin: 'xray-mod', key: 'skillFiles' } as const, {})
 // Each pop-out's sequence number (T7): the pop-out pane reads it to redraw.
 const popout = atom({ plugin: 'xray-mod', key: 'popout' } as const, 0)
+const readingView = atom({ plugin: 'xray-mod', key: 'reading' } as const, 0)
 // How far the Turns tab's lines are panned sideways (lines.tsx): one column
 // for every block of them, so the step table moves as one.
 const linesPan = atom({ plugin: 'xray-mod', key: 'linesPan' } as const, 0)
@@ -144,24 +145,30 @@ export const POP_PANE = 'xray-mod-view'
 // under the node bound. The rest are in the pane's own copy
 // (viewport-layout.ts#withinBudget).
 const POP_BUDGET = { chars: 80_000, rows: 2_000, rowCost: 80 }
-// What the pop-out's title line leaves its title: the two Buttons, as the
-// terminal draws them ("[ close ]", "[ copy ]"), a cell apart and from the title.
-const POP_CONTROLS_WIDTH = '[ close ] [ copy ] '.length + 1
 // The document popped out, kept at press time (a step's cached document is
 // dropped when another step is picked). Module memory: a reload empties it,
 // and the pane then says so.
 let popped: ViewDocument | undefined
+
+// The document a pop-out that opened behind was shown in the Context pane
+// instead (T32), until its back control; module memory, as `popped` is.
+let reading: ViewDocument | undefined
 
 // Pop the viewport `key` out:
 //   1. keep its document, and bump the `popout` atom so an open pop-out
 //      pane draws again with it (an open id only retitles)
 //   2. open (or retitle) the pane, asking for the keyboard and for Escape
 //      to close it; a pane the surface won't place yet says why
-//   3. placed but behind another (T26, owner 2026-12-15: "the open button
+//   3. placed and shown: done
+//   4. placed but behind another (T26, owner 2026-12-15: "the open button
 //      appears to do nothing"): `focus` is a request the surface refuses
 //      while the person holds a pane, as a click in the main pane's viewport
 //      gives it them, and then the pop-out opens as a tab behind. No call
-//      raises a pane, so say where it went (a refused list says nothing)
+//      raises a pane, and none says beforehand that `focus` will be refused.
+//      So (T32, owner: "yes try the back control") close that tab again and
+//      show the document in the Context pane itself, with a back control
+//      (readingPage). The demo pane's viewport has no Context pane behind
+//      it: there a toast says where the pop-out went
 const popOut = async ($: EngineInterface, key: string) => {
   const entry = cachedViewport(key)
   if (!entry) return
@@ -170,7 +177,60 @@ const popOut = async ($: EngineInterface, key: string) => {
   const opened = await $.ui.open({ id: POP_PANE, title: entry.title, focus: true, closeOnEscape: true }) // 2
   if (!opened.isPlaced) return $.ui.toast(`Pop-out not drawn: ${opened.reason}`)
   const panes = await $.ui.panes().catch(() => [])
-  if (panes.some(pane => pane.id === POP_PANE && !pane.isShown)) $.ui.toast(`Opened in the "${entry.title}" tab, behind this one`) // 3
+  if (!panes.some(pane => pane.id === POP_PANE && !pane.isShown)) return //    3 (a refused list: as shown)
+  if (key === DEMO_KEY) return $.ui.toast(`Opened in the "${entry.title}" tab, behind this one`) // 4
+  await $.ui.close({ id: POP_PANE }).catch(() => undefined) // a refused close leaves the tab: the page still shows
+  popped = undefined
+  reading = entry.document
+  await update($, readingView, sequence => sequence + 1)
+}
+
+// Leave the Context pane's document page (T32's back control) for the tab
+// it was opened from, which kept its place: tab, open rows and viewports.
+const stopReading = async ($: EngineInterface) => {
+  reading = undefined
+  await update($, readingView, sequence => sequence + 1)
+}
+
+// A whole document as a page, for the pop-out pane and the Context pane's
+// document page alike, top to bottom:
+//   1. a title line: the document's title, cut to leave room for the
+//      controls beside it (the pop-out's close and copy; the page's back
+//      and copy: T24, the controls on the title line)
+//   2. the rows within POP_BUDGET, framed as a viewport's are (T23,
+//      viewport-layout.ts#framed; no indent: no row above it), every row a
+//      plain Text (no Client: the pane scrolls itself)
+//   3. the frame's foot, and a line for the rows past the budget
+const documentPage = (
+  { Box, Text, Button }: Elements,
+  prefix: string,
+  document: ViewDocument,
+  columns: number,
+  controls: { label: string; onPress: () => unknown }[],
+) => {
+  const { rows, gutterWidth } = layout(document, framedWidth(columns, 0))
+  const shownRows = withinBudget(rows, gutterWidth, POP_BUDGET)
+  const hidden = rows.length - shownRows.length
+  const controlsWidth = controls.reduce((width, control) => width + control.label.length + 5, 1) // "[ x ] " each
+
+  return (
+    <Box flexDirection="column">
+      <Box gap={1}>{/* a cell apart: the terminal draws Buttons touching                     1 */}
+        <Text key={`${prefix}/title`} bold>{fitLine(document.title, Math.max(1, columns - controlsWidth))}</Text>
+        {controls.map(control => <Button key={`${prefix}/${control.label}`} label={control.label} onPress={control.onPress} />)}
+      </Box>
+      {rowTexts(Text, prefix, shownRows, gutterWidth) /*                                       2 */}
+      <Text key={`${prefix}/foot`} dimColor wrap="truncate-end" maxLines={1}>{frameFoot(columns > 0 ? columns : 40) /* 3 */}</Text>
+      {hidden > 0 && <Text dimColor>{`… ${hidden} more rows: copy has them all.`}</Text>}
+    </Box>
+  )
+}
+
+// Copy a page's whole document, and say how it went.
+const copyDocument = async ($: EngineInterface, document: ViewDocument, surface: Surface) => {
+  const text = documentText(document)
+  const copied = await $.ui.copy({ text, surface })
+  $.ui.toast(copied.isCopied ? `Copied ${text.split('\n').length} lines` : `Copy failed: ${copied.reason}`)
 }
 
 // The surfaces that draw a Client; mobile and vscode have none (the
@@ -1138,25 +1198,16 @@ export const register: Register = (on, options) => {
   })
 
   // The pop-out pane (T7): the popped document laid out at this pane's own
-  // width, every row a plain Text (no Client: the pane scrolls itself), up
-  // to POP_BUDGET. Reading `popout` redraws it at each pop-out.
-  //   1. a title line: the document's title, then its own close and copy
-  //      (T24: the controls on the title line). They matter: the keyboard
-  //      may stay with the main pane the [open] click was in (a focus the
-  //      person holds is refused), so Escape is not the only way out
-  //   2. the rows within POP_BUDGET, framed as a viewport's are (T23,
-  //      viewport-layout.ts#framed; no indent: no row above it), so where
-  //      the mod's chrome ends and the document begins is drawn
-  //   3. the frame's foot, and a line for the rows past the budget
+  // width as a page (documentPage), up to POP_BUDGET. Reading `popout`
+  // redraws it at each pop-out. Its own close and copy matter: the keyboard
+  // may stay with the main pane the [open] click was in (a focus the person
+  // holds is refused), so Escape is not the only way out.
   on('ui.render', { component: 'Pane', requestId: POP_PANE }, async ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
+    const elements = $.ui.resolve(e)
+    const { Text } = elements
     await read($, popout)
     if (!popped) return <Text dimColor>Nothing popped out: press [open] on a viewport.</Text>
     const document = popped
-    const columns = e.props.bodyColumns
-    const { rows, gutterWidth } = layout(document, framedWidth(columns, 0))
-    const shownRows = withinBudget(rows, gutterWidth, POP_BUDGET)
-    const hidden = rows.length - shownRows.length
     // This close forgets the document itself, once the close went through
     // (a refusal rejects), rather than counting on the ui.close hook below
     // hearing a close this plugin raised (in the test kit it did not).
@@ -1164,24 +1215,11 @@ export const register: Register = (on, options) => {
       await $.ui.close({ id: POP_PANE })
       popped = undefined
     }
-    const copyAll = async () => {
-      const text = documentText(document)
-      const copied = await $.ui.copy({ text, surface: e.surface })
-      $.ui.toast(copied.isCopied ? `Copied ${text.split('\n').length} lines` : `Copy failed: ${copied.reason}`)
-    }
 
-    return (
-      <Box flexDirection="column">
-        <Box gap={1}>{/* a cell apart: the terminal draws Buttons touching                     1 */}
-          <Text key="pop/title" bold>{fitLine(document.title, Math.max(1, columns - POP_CONTROLS_WIDTH))}</Text>
-          <Button key="pop/close" label="close" onPress={closePopout} />
-          <Button key="pop/copy" label="copy" onPress={copyAll} />
-        </Box>
-        {rowTexts(Text, 'pop', shownRows, gutterWidth) /*                                        2 */}
-        <Text key="pop/foot" dimColor wrap="truncate-end" maxLines={1}>{frameFoot(columns > 0 ? columns : 40) /* 3 */}</Text>
-        {hidden > 0 && <Text dimColor>{`… ${hidden} more rows: copy has them all.`}</Text>}
-      </Box>
-    )
+    return documentPage(elements, 'pop', document, e.props.bodyColumns, [
+      { label: 'close', onPress: closePopout },
+      { label: 'copy', onPress: () => copyDocument($, document, e.surface) },
+    ])
   })
 
   // Closed (Escape, the close mark, its close button): forget the document,
@@ -1423,6 +1461,8 @@ export const register: Register = (on, options) => {
   // log (its body the tree's last rows, above any fallback buttons:
   // ui.scroll's contentRows).
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    await read($, readingView)
+    if (reading) return next(e) // a document page (T32) is plain rows: the pane scrolls itself
     const view = await read($, tab)
     // The Window tab has two: the open item's (its body top as drawn), then
     // the shift log's, found from the tree's bottom.
@@ -1452,6 +1492,8 @@ export const register: Register = (on, options) => {
   })
 
   // The main pane, top to bottom:
+  //   0. a document page in place of everything below, while one a pop-out
+  //      couldn't bring to the front is shown here (T32, popOut's 4)
   //   1. header: used / max (percent) · model, then autocompact
   //   2. tabs (T5b): Window | Turns | Messages (T12), the one in view kept
   //      in the `tab` atom; Messages is the transcript's newest rows in one
@@ -1490,6 +1532,16 @@ export const register: Register = (on, options) => {
     paneOffsets[e.requestId] = e.props.scroll.offset // where this draw's window starts (wheelScrollsViewport)
     const elements = $.ui.resolve(e)
     const { Box, Text, Button, Link } = elements
+    // A document a pop-out couldn't bring to the front (T32, popOut's 4):
+    // drawn as a page in place of the tabs, until its back control.
+    await read($, readingView)
+    if (reading) {
+      const document = reading
+      return documentPage(elements, 'read', document, e.props.bodyColumns, [
+        { label: 'back', onPress: () => stopReading($) },
+        { label: 'copy', onPress: () => copyDocument($, document, e.surface) },
+      ])
+    }
     const snap = await read($, snapshot)
     const shifts = await read($, log)
 

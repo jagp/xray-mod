@@ -195,6 +195,10 @@ declare module 'claude-code' {
       // Bumped by each pop-out (T7), so an open pop-out pane draws again
       // with the document just popped; the document itself is module memory.
       popout: number
+      // Bumped as a document opens in the Context pane or its back control
+      // closes it (T32), so the pane draws again; the document itself is
+      // module memory.
+      reading: number
       // How far the Turns tab's lines are panned sideways (lines.tsx).
       linesPan: number
       // How far the Window tab's table is panned sideways (T8b): its own
