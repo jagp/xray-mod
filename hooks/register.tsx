@@ -14,7 +14,7 @@ import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
 import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
-import { apiUserTexts, skillDocument } from './skill-content'
+import { apiUserTexts, listingLine, skillDocument } from './skill-content'
 import { MESSAGES_READ, messagesDocument } from './messages-content'
 import { AGENT_ROWS, AGENTS_SHOWN, agentDocument, definitionPaths } from './agent-content'
 import type { AgentRead } from './agent-content'
@@ -600,15 +600,29 @@ const readDefinition = async ($: EngineInterface, type: string, source: string |
   return undefined
 }
 
+// The skill listings stored since this module loaded (T29): each
+// `skill_listing` attachment row's text as session.append hands it over,
+// newest last, the last LISTINGS_KEPT. The engine's own record of what it
+// listed, whichever channel the request then sends it on. Module memory: a
+// reload empties it (readSkill then falls back to the API form).
+const LISTINGS_KEPT = 8
+let listings: string[] = []
+
 // A skill's row as a document (skill-content.ts#skillDocument): its runs
-// from the rows, its listing line from the Messages API form, where the
-// engine's reminders are (T29). A refused or failing API read leaves the
-// rows' texts to search (in live use they held none: S6 of the 2026-12-15 feedback).
+// from the rows, its listing line from (review round 2):
+//   1. the listings stored since load (listings), when one names it
+//   2. else the Messages API form, where reminders are text blocks: a listing
+//      attached before the module loaded. Not always there: "reminders
+//      promoted to system turns" are in no message (ApiMessage.content), nor
+//      is a listing behind a compaction. Read only when 1 found nothing, as
+//      it is the whole conversation
+//   3. else the rows' texts (in live use they held none: S6)
 const readSkill = ($: EngineInterface, name: string): Promise<ViewDocument> =>
   readTranscript($, name, async rows => {
-    const api = await $.session.messages({ as: 'api' }).catch(() => undefined)
+    if (listingLine(listings, name) !== undefined) return skillDocument(name, rows, listings) //  1
+    const api = await $.session.messages({ as: 'api' }).catch(() => undefined) //              2
 
-    return skillDocument(name, rows, Array.isArray(api) ? apiUserTexts(api) : [])
+    return skillDocument(name, rows, Array.isArray(api) ? apiUserTexts(api) : []) //           3 (skillDocument's own fallback)
   })
 
 // An openable item row's document, by its group: a memory file's text (its
@@ -1190,6 +1204,7 @@ export const register: Register = (on, options) => {
   on('session.append', async ($, e, next) => {
     const stored = await next(e)
     if (e.door === 'queue') return stored //                                                    1
+    if (!e.agentId && e.message.name === 'skill_listing') listings = [...listings, textOf(e.message.content)].slice(-LISTINGS_KEPT) // T29: readSkill
     if (e.agentId) await update($, attribution, all => ({ ...all, agentRows: (all.agentRows ?? 0) + 1 })) // 2
     else keepSpoken(await recordRow($, toRow(e), stored.uuid), textOf(e.message.content)) //    3
 

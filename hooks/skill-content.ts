@@ -9,7 +9,9 @@
 //     The listing is an attachment, a reminder, which the rows form
 //     ($.session.messages()) doesn't carry: only the Messages API form
 //     ($.session.messages({ as: 'api' }): "reminders as text blocks") does,
-//     so register.tsx#readSkill reads both
+//     though not always. So register.tsx#readSkill keeps each listing row
+//     as session.append hands it over, and reads that form only for a
+//     listing from before the module loaded
 //   - each time the Skill tool ran it (active): an assistant row's tool_use
 //     ({ skill, args }), its result ("Launching skill: …"), and the skill's
 //     body, a user row of its own that follows the result. No id links the

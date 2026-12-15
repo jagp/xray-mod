@@ -71,7 +71,10 @@ export const stepViewKit = async ($: Engine, on: On) => {
 
     return { value: rows.slice(index + 1) } as never
   })
-  on('session.compact', (_, e) => ({ messages: e.messages }) as never) // keep the summary given
+  // Keep the summary given; `duringCompact` (a test's, set by `whileCompacting`)
+  // runs first, as rows the engine stores while it compacts would.
+  let duringCompact: (() => Promise<unknown>) | undefined
+  on('session.compact', async (_, e) => (await duringCompact?.(), { messages: e.messages }) as never)
   // The pane's own scroll, under the plugin's wheel routing: counted.
   let paneScrolls = 0
   on('ui.scroll', () => ((paneScrolls += 1), {}))
@@ -103,7 +106,9 @@ export const stepViewKit = async ($: Engine, on: On) => {
   await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
   await settle()
 
-  return { rows, store, step, mount, scrollAt, compact: (isOn = true) => (isCompacted = isOn), paneScrolls: () => paneScrolls, reads: () => reads }
+  const whileCompacting = (job: () => Promise<unknown>) => (duringCompact = job)
+
+  return { rows, store, step, mount, scrollAt, whileCompacting, compact: (isOn = true) => (isCompacted = isOn), paneScrolls: () => paneScrolls, reads: () => reads }
 }
 
 // One turn, two steps (the fixture most tests open):

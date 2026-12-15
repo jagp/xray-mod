@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Removed (breaking)
+
+- The **count mode** setting (`countMode`), the `/xray-mod-count` command and
+  the pane's count button. The static column is always counted exactly now;
+  the column badge line went with them, and the sum line says the active
+  column is an estimate (characters ÷ 4).
+
+### Changed
+
+- Every viewport's text sits in a frame, indented under the row it opens
+  from; the `[+]`/`[−]` control is gone (the ▾/▸ marker toggles). The
+  popped-out view has a title line with close and copy.
+- Rows that open are marked ▸/▾; lists say which end is newest.
+- An unrun skill's row shows its listing line and says that line is its
+  static number.
+
+### Added
+
+- Conversation rows (prompts, the model's text, hook context, notices) open
+  the texts they count.
+- A toast when a popped-out view opens behind the pane.
+
 ## 1.0.0 — 2026-12-05
 
 The first release. xray-mod is a Claude Code mod that traces every token in

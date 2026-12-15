@@ -46,7 +46,7 @@ const RUN = [
 // Messages tokens the next measure counts.
 // `api`: what the Messages API form answers ($.session.messages({ as: 'api' })),
 // where the engine's reminders, the skill listing among them, are (T29).
-const setUp = async ($: Engine, on: On, surface: 'terminal' | 'mobile', api: unknown[] = []) => {
+const setUp = async ($: Engine, on: On, surface: 'terminal' | 'mobile', api: unknown[] = [], apiReads = { count: 0 }) => {
   const transcript: { rows: SessionMessage[] | null; reads: number } = { rows: [LISTING], reads: 0 }
   const window = { messages: 50_000 }
   let now = 0
@@ -55,7 +55,7 @@ const setUp = async ($: Engine, on: On, surface: 'terminal' | 'mobile', api: unk
   on('clock.now', () => ({ value: (now += 1_000) }))
   on('session.usage', () => ({ value: { context: { window: 200_000, tokens: 53_000, percent: 27, breakdown: breakdown(window.messages) } } as never }))
   on('session.measure', (_, e) => e as never)
-  on('session.messages', (_, e) => (e.as === 'api' ? { value: api } : ((transcript.reads += 1), { value: transcript.rows ?? { deny: 'compacted' } })) as never)
+  on('session.messages', (_, e) => (e.as === 'api' ? ((apiReads.count += 1), { value: api }) : ((transcript.reads += 1), { value: transcript.rows ?? { deny: 'compacted' } })) as never)
   on('skill.prompt', (_, e) => ({ text: e.text }))
   await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
   await settle()
@@ -156,5 +156,24 @@ test('T29 an unrun skill shows its listing line from the API form, and what its 
   const drawn = await everything(ui)
   expect(drawn).toContain('commit: Create a git commit')
   expect(drawn).toContain('its static tokens are the listing line above')
+  await ui.unmount()
+})
+
+// Review round 2: the listing is kept as the engine stores it (a
+// `skill_listing` attachment row, whichever channel it is then sent on), so
+// a listing that arrived since load needs no read of the whole API form.
+test('T29 a listing row stored since load names the skill, with no API read', async ($, on) => {
+  const apiReads = { count: 0 }
+  const { ui, transcript } = await setUp($, on, 'terminal', [], apiReads)
+  transcript.rows = []
+  await $.session.append({
+    uuid: 'listing-1', door: 'attachment', origin: { kind: 'engine' },
+    message: { type: 'attachment', name: 'skill_listing', role: 'user', content: [{ type: 'text', text: 'The following skills are available:\n- commit: Create a git commit' }] },
+  } as never)
+  await pressRow(ui, SKILL_ROW)
+  const drawn = await everything(ui)
+  expect(drawn).toContain('commit: Create a git commit')
+  expect(drawn).toContain('its static tokens are the listing line above')
+  expect(apiReads.count).toBe(0)
   await ui.unmount()
 })
