@@ -891,18 +891,27 @@ const measure = async (
   //      (itemsDetail absent; the sum line says so until the turn's full
   //      count: table-view.ts#sumLine). Kept, the growth would have landed
   //      on the System row instead
+  //      A row new since the baseline (a category the engine first lists
+  //      mid-turn) has no delta (diffRows: 0), so it counts as moved by its
+  //      size (review round 4)
   const isMessages = (name: string) => /^messages$/i.test(name)
-  const staticMoved = rows.some(row => row.kind === 'used' && !isMessages(row.name) && Math.abs(row.delta) >= NOISE)
+  const isNew = (name: string) => !(baselines[detail] ?? []).some(one => one.name === name)
+  const staticMoved = rows.some(row =>
+    row.kind === 'used' && !isMessages(row.name) && (Math.abs(row.delta) >= NOISE || (isNew(row.name) && row.tokens >= NOISE)))
   const exactItems = detail === 'summary' && !staticMoved && previous && (previous.detail === 'full' || previous.itemsDetail === 'full') ? previous.breakdown : undefined
   const liveMessages = b.categories.find(c => c.kind === 'used' && isMessages(c.name))?.tokens ?? 0
+  const keptTotal = exactItems?.categories.reduce((sum, c) => sum + (c.kind !== 'used' ? 0 : isMessages(c.name) ? liveMessages : c.tokens), 0)
   const at = await $.clock.now()
   const next: Snapshot = {
     at,
     detail,
     model: b.model,
-    total: b.totalTokens,
+    // Kept (1, above), the header reads what the table sums, the last full
+    // count's statics and live Messages, not the summary's own total, so
+    // the two never disagree by the summary/full gap (review round 4)
+    total: keptTotal ?? b.totalTokens,
     max: b.rawMaxTokens,
-    percent: b.percentage,
+    percent: keptTotal !== undefined && b.totalTokens > 0 ? Math.round((b.percentage * keptTotal) / b.totalTokens) : b.percentage,
     autoCompactAt: b.autoCompactThreshold,
     rows,
     baselines: settled,

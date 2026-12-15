@@ -329,6 +329,7 @@ test('T19 settled counts are full; mid-turn the static rows stay as last counted
   expect(details.at(-1)).toBe('summary')
   await asCounted()
   expect(await texts()).toMatch(/sum 15\.5k of 15\.5k used/) // 3.0k + 500 + 12.0k Messages: live
+  expect(await texts()).toContain('15.5k / 200.0k') // the header reads the same, not the summary's own 15.9k
   messages = 13_000
   await step($, 't1', 2)
   await settle()
@@ -364,6 +365,37 @@ test('T19 before any full count, a summary snapshot says its static column is an
     props: { title: 'Context', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
   })
   const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text ?? '').join('\n')
+  expect(texts).toContain("static ≈ est. until the turn's full count")
+  await ui.unmount()
+})
+
+// Review round 4: a static category the engine first lists mid-turn has no
+// baseline row (its delta reads 0), so it counts as moved by its size.
+test('T19 a static category first listed mid-turn shows its row at once, marked', async ($, on) => {
+  let mcpLoaded = 0
+  standUp(on, () => ({
+    model: 'test-model', totalTokens: 13_000 + mcpLoaded, rawMaxTokens: 200_000, percentage: 1,
+    categories: [
+      { name: 'System prompt', kind: 'used', color: 'x', tokens: 3_000 },
+      ...(mcpLoaded ? [{ name: 'MCP tools', kind: 'used', color: 'x', tokens: mcpLoaded }] : []), // not listed until loaded
+      { name: 'Messages', kind: 'used', color: 'x', tokens: 10_000 },
+    ],
+    mcpTools: mcpLoaded ? [{ name: 'mcp__todo__add', serverName: 'todo', tokens: mcpLoaded, isLoaded: true }] : [],
+    memoryFiles: [], agents: [],
+  }))
+  await run($, 'xrm')
+  await settle()
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await step($, 't1', 0)
+  mcpLoaded = 3_200
+  await step($, 't1', 1)
+  await settle()
+  const ui = await $.ui.mount({
+    plugin: 'xray-mod', surface: 'mobile', component: 'Pane', requestId: 'xray-mod',
+    props: { title: 'Context', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  })
+  const texts = [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))].map(one => one.text ?? '').join('\n')
+  expect(texts).toMatch(/MCP servers\s+3\.2k/)
   expect(texts).toContain("static ≈ est. until the turn's full count")
   await ui.unmount()
 })
