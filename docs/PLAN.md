@@ -1006,19 +1006,32 @@ The owner answered docs/QUESTIONS.md in place; the answered rows were then
 removed ("don't preserve a record of the answered questions"). The tasks
 they set, in the owner's words:
 
-- [ ] **T30 · Agent rows newest first** (was question 1). "no reverse it
+- [x] **T30 · Agent rows newest first** (was question 1). "no reverse it
   so most recent at the top": each agent's own conversation rows in an
   agent viewport run newest first.
-- [ ] **T31 · License** (was question 2). "use creative commons": CC0 1.0,
+  Done: `agent-content.ts#agentDocument` reverses each agent's rows (each
+  row's own sections keep their order); the title says "newest first"
+  once there are two agents or two rows.
+- [x] **T31 · License** (was question 2). "use creative commons": CC0 1.0,
   the Creative Commons text the interface-layer marketplace carries; a
   LICENSE file and `"license": "CC0-1.0"` in plugin.json.
-- [ ] **T32 · In-pane document with a back control** (was question 14).
+  Done: validate's license warning is gone.
+- [x] **T32 · In-pane document with a back control** (was question 14).
   "yes try the back control": when the pop-out can't come to the front,
   show the document inside the Context pane with a back control, in place
   of T26's toast.
-- [ ] **T33 · Say the order of a group's items** (was question 15). "yes I
+  Done: a pop-out that `$.ui.panes()` reports not shown is closed again
+  and its document drawn as a page in place of the tabs (`register.tsx#
+  popOut`, `documentPage`, shared with the pop-out), title line `back` and
+  `copy`; the wheel scrolls the pane. The demo pane keeps the toast. Live
+  check: OWNER-CHECKS #15.
+- [x] **T33 · Say the order of a group's items** (was question 15). "yes I
   meant items which have a parent or ancestor": the Window table's items
   under a group run largest first; say so on screen.
+  Done, the remedy chosen in the run (the owner named the list, not the
+  cue): an open group with two or more items reads "Skills · largest
+  first" (`table-view.ts#visibleRows`); a narrow name column cuts the note
+  before the name. Brightness was not used: since T25 it means "opens".
 - [ ] **T34 · Ship only the plugin** (was question 6). "No, prune this -
   follow the methodology we use in the other interface-layer plugins": the
   plugin moves to `plugins/xray-mod/` (as claude-tui-dashboard does),
