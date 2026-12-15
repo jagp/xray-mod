@@ -13,6 +13,11 @@
 
 ### Changed
 
+- Only the plugin installs: it moved to `plugins/xray-mod/` in its
+  repository, so an install no longer carries the plans and reviews.
+- Licensed CC0 1.0.
+- An agent's own conversation runs newest first.
+- An open group says its items run largest first.
 - Every viewport's text sits in a frame, indented under the row it opens
   from; the `[+]`/`[−]` control is gone (the ▾/▸ marker toggles). The
   popped-out view has a title line with close and copy.
@@ -24,7 +29,8 @@
 
 - Conversation rows (prompts, the model's text, hook context, notices) open
   the texts they count.
-- A toast when a popped-out view opens behind the pane.
+- A popped-out view that would open behind the pane shows in the pane
+  instead, with a back control.
 
 ## 1.0.0 — 2026-12-05
 

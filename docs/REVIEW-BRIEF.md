@@ -14,19 +14,21 @@ drill-down viewports. Repo root: this repository (the folder holding `.claude-pl
 - Plan and per-task records: `docs/PLAN.md` (each task's Done text lists the
   calls made, what is not tested and what is not live-checked).
 - Engine API types (about 14,000 lines; grep, don't read whole):
-  `.claude-plugin/types/claude-code/index.d.ts`. Test kit:
+  `plugins/xray-mod/.claude-plugin/types/claude-code/index.d.ts`. Test kit:
   `claude-code/testing` in the same folder.
-- Hooks module: `hooks/register.tsx`; pure modules beside it, each with a
+- The plugin is `plugins/xray-mod/` (only that folder installs). Hooks
+  module: `plugins/xray-mod/hooks/register.tsx`; pure modules beside it, each with a
   `*.test.ts`; end-to-end engine tests are `*.harness.test.ts`.
 
 ## Checks you run yourself
 
-- Tests: `claude plugin test .` (from the repo root).
-- Types: `rtk proxy npx -y -p typescript@5.6.3 tsc --noEmit -p .`
+- Tests: `claude plugin test plugins/xray-mod` (from the repo root).
+- Types: `rtk proxy npx -y -p typescript@5.6.3 tsc --noEmit -p plugins/xray-mod`
   Bare `npx tsc` is a decoy package that refuses to compile, and the rtk
   hook rewrites its output to "No errors found". Only the pinned command
   above is a real check. `claude plugin test` does not type-check.
-- Manifest: `claude plugin validate .` (the missing-author warning is known).
+- Manifest: `claude plugin validate plugins/xray-mod`, and `claude plugin
+  validate .` for the repo's marketplace.
 
 ## Conventions the code follows
 
