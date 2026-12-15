@@ -143,6 +143,28 @@ for (const surface of ['terminal', 'desktop', 'mobile'] as const) {
   })
 }
 
+// T25: a row a press opens is marked as one (▸ closed, ▾ open, full
+// bright), where an item nothing opens keeps its dim "·"; a past window's
+// row opens nothing, so it is drawn plain.
+test('T25 the memory row is marked as opening, and plain in a past window', async ($, on) => {
+  const { ui } = await setUp($, on, 'terminal', { turns: 1 })
+  const fileLine = async () =>
+    (await ui.findAll({ type: 'Client' }))
+      .flatMap(found => ((found.props.props as { rows?: { text: string; press?: string; dim?: boolean }[] }).rows ?? []))
+      .find(row => row.text.includes('CLAUDE.md'))
+  expect(await fileLine()).toMatchObject({ press: FILE_ROW })
+  expect((await fileLine())?.text.startsWith('  ▸ ')).toBe(true)
+  expect((await fileLine())?.dim).toBeUndefined()
+  await pressRow(ui, FILE_ROW)
+  expect((await fileLine())?.text.startsWith('  ▾ ')).toBe(true)
+  await ui.press({ key: 'scrub-older' }) // the turn's filed window
+  const past = await fileLine()
+  expect(past?.text.startsWith('  · ')).toBe(true)
+  expect(past?.dim).toBe(true)
+  expect(past?.press).toBeUndefined()
+  await ui.unmount()
+})
+
 test('T9 a file that cannot be read says so in the viewport', async ($, on) => {
   const { ui } = await setUp($, on, 'terminal', { isReadable: false })
   await pressRow(ui, FILE_ROW)

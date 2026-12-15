@@ -26,6 +26,9 @@ export type ViewRow = {
   isInferred: boolean
   hasChildren: boolean // only a group with items can open
   isOpen: boolean
+  // An item a press opens a viewport under (the pane decides: register.tsx#rowItems,
+  // T25); its marker then says so. Absent: an item nothing opens.
+  opens?: true
 }
 
 // The default name-column width (the command's), and the number columns'.
@@ -111,7 +114,8 @@ const nameCell = (name: string, marker: string, labelWidth: number) =>
 // One row in three parts, so the pane can make the label alone a link:
 //   - marker: ▸ closed / ▾ open group; two spaces for a group with no items;
 //     "  · " for an item, so it doesn't read as something that opens;
-//     ▴ for the closing row
+//     "  ▸ " / "  ▾ " for an item that does (`opens`: T25, owner 2026-12-15:
+//     openable and plain items "render exactly the same"); ▴ for the closing row
 //   - label: cut or padded to the name column's width, so numbers line up
 //   - numbers: static, active, then ×N (calls that fed active) and ~ (some
 //     linked by arrival order); none on a closing row
@@ -121,7 +125,7 @@ export const formatParts = (
   labelWidth = LABEL_WIDTH,
 ): { marker: string; label: string; numbers: string } => {
   const marker =
-    row.kind === 'item' ? '  · '
+    row.kind === 'item' ? (row.opens ? (row.isOpen ? '  ▾ ' : '  ▸ ') : '  · ')
     : row.kind === 'close' ? '▴ '
     : row.hasChildren ? (row.isOpen ? '▾ ' : '▸ ')
     : '  '

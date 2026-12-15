@@ -1524,8 +1524,9 @@ export const register: Register = (on, options) => {
     //      Client that holds the pointer still opens is unknown (LIVE-ONLY),
     //      so it stays out of the viewport's title bar. The remote surfaces
     //      open https: alone, so there is no Link there. A past window shows
-    //      the row plain: the item now may not be the item then
-    //   3. any other: a plain line, an item dim
+    //      the row plain: the item now may not be the item then. Its line
+    //      is marked ▸/▾ and full bright, as opening (T25)
+    //   3. any other: a plain line, an item dim behind "·"
     // A row whose name its column cuts reveals the whole name on hover (T17).
     const revealName = (row: ViewRow) => {
       const name = cutName(row, width)
@@ -1536,9 +1537,13 @@ export const register: Register = (on, options) => {
         linePresses.set(row.key, () => toggle(row.groupKey))
         return [{ line: { text: formatRow(row, fmt, width), press: row.key, ...revealName(row) } }]
       }
-      const line: LineSpec = { text: formatRow(row, fmt, width), ...(row.kind === 'item' ? { dim: true as const } : {}), ...revealName(row) }
-      const isOpenable = row.kind === 'item' && OPENS.has(row.groupKey) && (row.groupKey !== 'memory' || row.source !== undefined)
-      if (!isOpenable || past) return [{ line }] //                                     3
+      // An item a press opens (live only: a past window's rows open nothing)
+      // is drawn as one (T25): its own ▸/▾ marker and full brightness; the
+      // rest stay dim behind "·" (table-view.ts#formatParts).
+      const isOpenable = row.kind === 'item' && OPENS.has(row.groupKey) && (row.groupKey !== 'memory' || row.source !== undefined) && !past
+      const drawn: ViewRow = isOpenable ? { ...row, opens: true, isOpen: openItem === row.key } : row
+      const line: LineSpec = { text: formatRow(drawn, fmt, width), ...(row.kind === 'item' && !isOpenable ? { dim: true as const } : {}), ...revealName(drawn) }
+      if (!isOpenable) return [{ line }] //                                             3
       linePresses.set(row.key, () => pickItem(row.key)) //                              2
       if (openItem !== row.key) return [{ line: { ...line, press: row.key } }]
       const file = row.groupKey === 'memory' ? row.source : row.groupKey === 'skill' ? files[row.label] : undefined // a tool has no file

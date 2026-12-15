@@ -126,3 +126,13 @@ test('a deferred row lines its tokens up with the static column', () => {
   expect(line.indexOf('9800') + 4).toBe(groupRow.indexOf('5000') + 4) // both end where the static column ends
   expect(deferredLine('x'.repeat(40), 1, fmt, 20).indexOf(' (outside')).toBe(20 + 9) // a long name is cut to the column
 })
+
+test('an item a press opens is marked ▸ / ▾; one nothing opens keeps its "·" (T25)', () => {
+  const rows = visibleRows(TABLE, () => true)
+  const item = rows.find(row => row.kind === 'item')!
+  expect(formatRow(item, fmt).startsWith('  · ')).toBe(true)
+  expect(formatRow({ ...item, opens: true }, fmt).startsWith('  ▸ ')).toBe(true)
+  expect(formatRow({ ...item, opens: true, isOpen: true }, fmt).startsWith('  ▾ ')).toBe(true)
+  // The marker keeps the item's width: the numbers stay in their columns.
+  expect(formatRow({ ...item, opens: true }, fmt).length).toBe(formatRow(item, fmt).length)
+})
