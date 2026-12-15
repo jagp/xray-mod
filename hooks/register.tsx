@@ -155,13 +155,20 @@ let popped: ViewDocument | undefined
 //      pane draws again with it (an open id only retitles)
 //   2. open (or retitle) the pane, asking for the keyboard and for Escape
 //      to close it; a pane the surface won't place yet says why
+//   3. placed but behind another (T26, owner 2026-12-15: "the open button
+//      appears to do nothing"): `focus` is a request the surface refuses
+//      while the person holds a pane, as a click in the main pane's viewport
+//      gives it them, and then the pop-out opens as a tab behind. No call
+//      raises a pane, so say where it went (a refused list says nothing)
 const popOut = async ($: EngineInterface, key: string) => {
   const entry = cachedViewport(key)
   if (!entry) return
   popped = entry.document //                                                  1
   await update($, popout, sequence => sequence + 1)
   const opened = await $.ui.open({ id: POP_PANE, title: entry.title, focus: true, closeOnEscape: true }) // 2
-  if (!opened.isPlaced) $.ui.toast(`Pop-out not drawn: ${opened.reason}`)
+  if (!opened.isPlaced) return $.ui.toast(`Pop-out not drawn: ${opened.reason}`)
+  const panes = await $.ui.panes().catch(() => [])
+  if (panes.some(pane => pane.id === POP_PANE && !pane.isShown)) $.ui.toast(`Opened in the "${entry.title}" tab, behind this one`) // 3
 }
 
 // The surfaces that draw a Client; mobile and vscode have none (the

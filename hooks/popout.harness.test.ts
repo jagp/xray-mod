@@ -3,7 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 
 import { pressRow } from './lines.kit'
 import { DEMO_DOCUMENT, DEMO_PANE, POP_PANE } from './register'
-import { documentText, layout } from './viewport-layout'
+import { documentText, frameFoot, framedWidth, layout, RULE } from './viewport-layout'
 import { titleBar } from './viewport-model'
 import { readThenAnswer, stepViewKit } from './step-view.kit'
 
@@ -22,7 +22,7 @@ const shown = async (ui: { findAll: (query: { type: string }) => Promise<{ text?
 
 // Where the demo viewport's [open] control is drawn on its title row.
 const openColumn = () => {
-  const bar = titleBar('demo', 0, 12, layout(DEMO_DOCUMENT, 100).rows.length, false)
+  const bar = titleBar('demo', 0, 12, layout(DEMO_DOCUMENT, framedWidth(100)).rows.length, false)
   const hit = bar.hits.find(one => one.intent.type === 'popout')
   if (!hit) throw new Error(`no [open] in "${bar.text}"`)
 
@@ -43,14 +43,19 @@ test('T7 [open] opens the whole document in its own pane, laid out at its width'
   await demo.pointer({ type: 'down', x: openColumn(), y: 0, button: 'left', in: 'demo' })
   expect(opens.at(-1)).toMatchObject({ id: POP_PANE, title: 'demo', focus: true, closeOnEscape: true })
 
-  // The pane: every row of the document at its own 60 columns, not the
-  // viewport's 100, as plain rows (no Client: the pane scrolls itself).
+  // The pane: every row of the document at its own 60 columns (less the
+  // frame's rule: T23), not the viewport's 100, as plain rows (no Client:
+  // the pane scrolls itself), between a title line and the frame's foot.
   const pop = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: POP_PANE, props: paneProps(60) })
   expect(await pop.findAll({ type: 'Client' })).toHaveLength(0)
   const text = await shown(pop)
   expect(text).toContain('Viewport demo')
   expect(text).toContain('500 │ demo line 500:')
-  expect((await pop.findAll({ type: 'Text' })).length).toBe(layout(DEMO_DOCUMENT, 60).rows.length)
+  const texts = (await pop.findAll({ type: 'Text' })).map(one => one.text ?? '')
+  expect(texts.length).toBe(layout(DEMO_DOCUMENT, framedWidth(60, 0)).rows.length + 2)
+  expect(texts[0]).toBe('demo') //                    the title line, its controls beside it
+  expect(texts[1]?.startsWith(RULE)).toBe(true) //    every row behind the rule
+  expect(texts.at(-1)).toBe(frameFoot(60)) //         and the foot under them
   await pop.unmount()
   await demo.unmount()
   // (Its close forgetting the document is the ui.close hook's: the kit can't
@@ -86,6 +91,23 @@ test('T7 a pop-out the terminal is too narrow to place says why', async ($, on) 
   expect(toasts.join(' ')).toContain('too narrow')
   await demo.unmount()
 })
+
+// T26: a click in the main pane's viewport gives the person that pane, so
+// the surface refuses the pop-out's `focus` and opens it as a tab behind;
+// the press must not look like it did nothing. A pop-out that is shown
+// says nothing. (That the surface refuses it is checked live.)
+for (const isShown of [false, true]) {
+  test(`T26 a pop-out opened ${isShown ? 'in front' : 'behind the pane'} ${isShown ? 'says nothing' : 'says where it went'}`, async ($, on) => {
+    const toasts: string[] = []
+    on('ui.open', () => ({ value: { isPlaced: true as const } }))
+    on('ui.panes', () => ({ value: [{ id: POP_PANE, title: 'demo', isShown, isFocused: false, isPlaced: true }] }))
+    on('ui.toast', (_, e) => (toasts.push(e.text), { value: undefined }))
+    const demo = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: DEMO_PANE, props: paneProps(100) })
+    await demo.pointer({ type: 'down', x: openColumn(), y: 0, button: 'left', in: 'demo' })
+    expect(toasts).toEqual(isShown ? [] : ['Opened in the "demo" tab, behind this one'])
+    await demo.unmount()
+  })
+}
 
 // One turn whose single step's Read returned `result`; that step's viewport
 // open (on mobile: its fallback's buttons) and popped out, and the pop-out
