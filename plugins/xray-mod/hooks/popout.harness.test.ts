@@ -100,7 +100,7 @@ test('T7 a pop-out the terminal is too narrow to place says why', async ($, on) 
 // the surface refuses the pop-out's `focus` and opens it as a tab behind;
 // the press must not look like it did nothing. The demo pane's viewport,
 // with no Context pane to fall back to, says where it went; one shown says
-// nothing. (Whether the surface refuses it is a live check: OWNER-CHECKS.)
+// nothing. (Whether the surface refuses it is a live check: OWNER-CHECKS #15.)
 for (const isShown of [false, true]) {
   test(`T26 a demo pop-out opened ${isShown ? 'in front' : 'behind the pane'} ${isShown ? 'says nothing' : 'says where it went'}`, async ($, on) => {
     const toasts: string[] = []
@@ -117,7 +117,10 @@ for (const isShown of [false, true]) {
 // T32 (owner 2026-12-15: "yes try the back control"): a Context pane
 // viewport's pop-out that opened behind is closed again, and its document
 // drawn in the Context pane as a page, with back and copy on its title
-// line; back returns to the tab it came from, as it was left.
+// line, the window moved to the page's top; back returns to the tab it
+// came from, as it was left. The window's moves ($.ui.scroll to the page's
+// top, and back to the viewport) are live checks (OWNER-CHECKS #15): this
+// kit answers no $.ui.scroll a plugin makes from inside its own press.
 test('T32 a pop-out behind the pane becomes a page in the Context pane, and back returns to the tab', async ($, on) => {
   const closes: string[] = []
   const copies: string[] = []
@@ -157,6 +160,27 @@ test('T32 a pop-out behind the pane becomes a page in the Context pane, and back
   expect(back.some(label => label?.includes('Turns'))).toBe(true) // the tabs are back
   await ui.press({ key: 'step/open' }) // and the step's viewport is still open on the Turns tab
   expect(closes).toEqual([POP_PANE, POP_PANE])
+  await ui.unmount()
+})
+
+// A page left up doesn't outlive the pane: opened again (the pill, /xrm),
+// the Context pane shows its tabs (T32 review).
+test('T32 opening the Context pane again drops a page left up', async ($, on) => {
+  on('ui.panes', () => ({ value: [{ id: POP_PANE, title: 'step', isShown: false, isFocused: false, isPlaced: true }] }))
+  on('ui.close', () => ({ value: undefined }) as never)
+  on('ui.toast', () => ({ value: undefined }))
+  const kit = await stepViewKit($, on)
+  await readThenAnswer(kit, $)
+  const ui = await kit.mount('mobile')
+  await ui.press({ key: 'tab-turns' })
+  await pressRow(ui, 'turn/t1')
+  await pressRow(ui, 'turn/t1/0')
+  await ui.press({ key: 'step/open' })
+  expect((await ui.findAll({ type: 'Button' })).map(one => one.text)).toEqual(['back', 'copy'])
+  await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
+  const labels = (await ui.findAll({ type: 'Button' })).map(one => one.text)
+  expect(labels).not.toContain('back')
+  expect(labels.some(label => label?.includes('Turns'))).toBe(true)
   await ui.unmount()
 })
 

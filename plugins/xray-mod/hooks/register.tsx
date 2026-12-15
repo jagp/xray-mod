@@ -63,6 +63,8 @@ const itemView = atom({ plugin: 'xray-mod', key: 'itemView' } as const, null)
 const skillFiles = atom({ plugin: 'xray-mod', key: 'skillFiles' } as const, {})
 // Each pop-out's sequence number (T7): the pop-out pane reads it to redraw.
 const popout = atom({ plugin: 'xray-mod', key: 'popout' } as const, 0)
+// Bumped as a document page opens in the Context pane or closes (T32), so
+// the pane draws again; the page's document is module memory (`reading`).
 const readingView = atom({ plugin: 'xray-mod', key: 'reading' } as const, 0)
 // How far the Turns tab's lines are panned sideways (lines.tsx): one column
 // for every block of them, so the step table moves as one.
@@ -151,8 +153,11 @@ const POP_BUDGET = { chars: 80_000, rows: 2_000, rowCost: 80 }
 let popped: ViewDocument | undefined
 
 // The document a pop-out that opened behind was shown in the Context pane
-// instead (T32), until its back control; module memory, as `popped` is.
+// instead (T32), until its back control, and the viewport it was opened
+// from, so back can bring that viewport into view again. Module memory, as
+// `popped` is; closing or reopening the Context pane drops them.
 let reading: ViewDocument | undefined
+let readingFrom: string | undefined
 
 // Pop the viewport `key` out:
 //   1. keep its document, and bump the `popout` atom so an open pop-out
@@ -167,7 +172,8 @@ let reading: ViewDocument | undefined
 //      raises a pane, and none says beforehand that `focus` will be refused.
 //      So (T32, owner: "yes try the back control") close that tab again and
 //      show the document in the Context pane itself, with a back control
-//      (readingPage). The demo pane's viewport has no Context pane behind
+//      (documentPage), its title line at the top of the pane's window. The
+//      demo pane's viewport has no Context pane behind
 //      it: there a toast says where the pop-out went
 const popOut = async ($: EngineInterface, key: string) => {
   const entry = cachedViewport(key)
@@ -180,16 +186,36 @@ const popOut = async ($: EngineInterface, key: string) => {
   if (!panes.some(pane => pane.id === POP_PANE && !pane.isShown)) return //    3 (a refused list: as shown)
   if (key === DEMO_KEY) return $.ui.toast(`Opened in the "${entry.title}" tab, behind this one`) // 4
   await $.ui.close({ id: POP_PANE }).catch(() => undefined) // a refused close leaves the tab: the page still shows
-  popped = undefined
+  // (popped is left to the ui.close hook: a close a later hook keeps the
+  // tab up through raises none, and the tab then keeps its document)
   reading = entry.document
+  readingFrom = key
   await update($, readingView, sequence => sequence + 1)
+  await $.ui.scroll({ in: PANE, to: 'start' }).catch(() => undefined) // the window stayed where the viewport was
 }
 
 // Leave the Context pane's document page (T32's back control) for the tab
-// it was opened from, which kept its place: tab, open rows and viewports.
+// it was opened from, which kept its state (tab, open rows, viewports):
+//   1. forget the page and redraw the tab
+//   2. scroll the window back to the viewport [open] was pressed in (its
+//      Client, or its fallback's Box, carries the viewport's key), since
+//      back is pressed with the window at the page's top
 const stopReading = async ($: EngineInterface) => {
-  reading = undefined
+  const from = readingFrom
+  forgetReading() //                                                          1
   await update($, readingView, sequence => sequence + 1)
+  if (from) await $.ui.scroll({ in: PANE, to: { key: from }, block: 'start' }).catch(() => undefined) // 2
+}
+
+// Drop the page: the Context pane closing or opening anew (a stale page
+// must not stand in for the table). Says whether there was one, for a
+// caller whose pane is still drawn and must draw again.
+const forgetReading = (): boolean => {
+  const wasReading = reading !== undefined
+  reading = undefined
+  readingFrom = undefined
+
+  return wasReading
 }
 
 // A whole document as a page, for the pop-out pane and the Context pane's
@@ -1080,6 +1106,8 @@ const openedText = (opened: UiOpenResult, okText: string): string =>
   opened.isPlaced ? okText : `Open but not drawn: ${opened.reason}`
 
 const openPane = async ($: EngineInterface) => {
+  // An open from the pill or /xrm shows the tabs, not a page left up (T32).
+  if (forgetReading()) await update($, readingView, sequence => sequence + 1)
   const opened = await $.ui.open({ id: PANE, title: TITLE })
   enqueue($, SETTLED_DETAIL, 'opened')
 
@@ -1228,6 +1256,7 @@ export const register: Register = (on, options) => {
   on('ui.close', async ($, e, next) => {
     const done = await next(e)
     if (e.id === POP_PANE) popped = undefined
+    if (e.id === PANE) forgetReading() // T32's page goes with the pane
 
     return done
   })
@@ -1461,7 +1490,6 @@ export const register: Register = (on, options) => {
   // log (its body the tree's last rows, above any fallback buttons:
   // ui.scroll's contentRows).
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    await read($, readingView)
     if (reading) return next(e) // a document page (T32) is plain rows: the pane scrolls itself
     const view = await read($, tab)
     // The Window tab has two: the open item's (its body top as drawn), then
