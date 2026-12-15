@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { SessionMessage } from 'claude-code'
 
-import { listingLine, skillDocument, skillRuns } from './skill-content'
+import { apiUserTexts, listingLine, skillDocument, skillRuns, UNRUN_LISTED, UNRUN_UNLISTED, userTexts } from './skill-content'
 
 const row = (fields: Partial<SessionMessage> & Pick<SessionMessage, 'role'>): SessionMessage => ({ text: '', toolUses: [], ...fields })
 
@@ -37,10 +37,25 @@ test('a call with no row after it has no body; a call still running has no resul
 
 test("the listing line is the newest listing's '- name: …' line, without its dash", () => {
   const newer = row({ role: 'user', text: '- commit: Create a commit, now with hooks' })
-  expect(listingLine([LISTING], 'commit')).toBe('commit: Create a git commit')
-  expect(listingLine([LISTING, newer], 'commit')).toBe('commit: Create a commit, now with hooks')
+  expect(listingLine(userTexts([LISTING]), 'commit')).toBe('commit: Create a git commit')
+  expect(listingLine(userTexts([LISTING, newer]), 'commit')).toBe('commit: Create a commit, now with hooks')
   // A name that only starts another's ("plan" vs "planner") doesn't match.
-  expect(listingLine([row({ role: 'user', text: '- planner: x' })], 'plan')).toBeUndefined()
+  expect(listingLine(userTexts([row({ role: 'user', text: '- planner: x' })]), 'plan')).toBeUndefined()
+  // An assistant row's text is no listing.
+  expect(listingLine(userTexts([row({ role: 'assistant', text: '- commit: said by the model' })]), 'commit')).toBeUndefined()
+})
+
+test('the listing is found in the API form, where the reminders are (T29)', () => {
+  const api = [
+    { role: 'user', content: [{ type: 'text', text: 'hello' }, { type: 'text', text: '<system-reminder>\nThe following skills are available:\n- small-business:tax-prep: Prepares tax materials\n</system-reminder>' }] },
+    { role: 'assistant', content: [{ type: 'text', text: '- small-business:tax-prep: not a listing' }] },
+    { role: 'user', content: [{ type: 'tool_result', content: 'x' }] },
+  ]
+  expect(apiUserTexts(api)).toHaveLength(2) // the user's text blocks, nothing else
+  const document = skillDocument('small-business:tax-prep', [], apiUserTexts(api))
+  expect(document.sections.map(one => one.body)).toEqual(['small-business:tax-prep: Prepares tax materials', UNRUN_LISTED])
+  // Neither form lists it: the note says what the number is, and why no line shows.
+  expect(skillDocument('other', [], apiUserTexts(api)).sections.map(one => one.body)).toEqual([UNRUN_UNLISTED])
 })
 
 test("the document: its listing, then each run's args, result and body, numbered", () => {
@@ -57,5 +72,5 @@ test("the document: its listing, then each run's args, result and body, numbered
     ['run 1 · body', 'markdown'],
   ])
   // Never run: the listing, and a line saying so.
-  expect(skillDocument('plan', [LISTING]).sections.map(one => one.body)).toEqual(['plan: Break work into tasks', 'No run by the Skill tool in this transcript.'])
+  expect(skillDocument('plan', [LISTING]).sections.map(one => one.body)).toEqual(['plan: Break work into tasks', UNRUN_LISTED])
 })

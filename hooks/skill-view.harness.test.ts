@@ -44,7 +44,9 @@ const RUN = [
 // skill group opened. `transcript`: what session.messages() answers (null:
 // a denied read), and how often it was read; `window.messages`: the
 // Messages tokens the next measure counts.
-const setUp = async ($: Engine, on: On, surface: 'terminal' | 'mobile') => {
+// `api`: what the Messages API form answers ($.session.messages({ as: 'api' })),
+// where the engine's reminders, the skill listing among them, are (T29).
+const setUp = async ($: Engine, on: On, surface: 'terminal' | 'mobile', api: unknown[] = []) => {
   const transcript: { rows: SessionMessage[] | null; reads: number } = { rows: [LISTING], reads: 0 }
   const window = { messages: 50_000 }
   let now = 0
@@ -53,7 +55,7 @@ const setUp = async ($: Engine, on: On, surface: 'terminal' | 'mobile') => {
   on('clock.now', () => ({ value: (now += 1_000) }))
   on('session.usage', () => ({ value: { context: { window: 200_000, tokens: 53_000, percent: 27, breakdown: breakdown(window.messages) } } as never }))
   on('session.measure', (_, e) => e as never)
-  on('session.messages', () => ((transcript.reads += 1), { value: transcript.rows ?? { deny: 'compacted' } }) as never)
+  on('session.messages', (_, e) => (e.as === 'api' ? { value: api } : ((transcript.reads += 1), { value: transcript.rows ?? { deny: 'compacted' } })) as never)
   on('skill.prompt', (_, e) => ({ text: e.text }))
   await $.command.run({ command: 'xrm', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
   await settle()
@@ -81,7 +83,7 @@ for (const surface of ['terminal', 'mobile'] as const) {
     await pressRow(ui, SKILL_ROW)
     let drawn = await everything(ui)
     expect(drawn).toContain('commit: Create a git commit')
-    expect(drawn).toContain('No run by the Skill tool in this transcript.')
+    expect(drawn).toContain('No run by the Skill tool in this transcript: its static tokens are the listing line above')
     expect(await links(ui)).toEqual([])
 
     // The model runs it: the engine expands it (naming its file) and the
@@ -140,5 +142,19 @@ test("T10 an open skill's viewport shows a new run as it lands, and a re-measure
   const before = transcript.reads
   await remeasure(10)
   expect(transcript.reads).toBe(before)
+  await ui.unmount()
+})
+
+// T29: the skill listing is an engine reminder, which the rows form doesn't
+// carry (S6: no listing line found), and the API form does. An unrun skill
+// shows its line from there, and says that line is its static number.
+test('T29 an unrun skill shows its listing line from the API form, and what its static tokens are', async ($, on) => {
+  const listing = { role: 'user', content: [{ type: 'text', text: '<system-reminder>\nThe following skills are available:\n- commit: Create a git commit\n</system-reminder>' }] }
+  const { ui, transcript } = await setUp($, on, 'terminal', [listing])
+  transcript.rows = [] // the rows form holds no listing
+  await pressRow(ui, SKILL_ROW)
+  const drawn = await everything(ui)
+  expect(drawn).toContain('commit: Create a git commit')
+  expect(drawn).toContain('its static tokens are the listing line above')
   await ui.unmount()
 })

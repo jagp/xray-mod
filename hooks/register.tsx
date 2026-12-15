@@ -12,7 +12,7 @@ import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
 import { cutAtEnd, noteDocument, stepDocument, stepRows } from './step-content'
-import { skillDocument } from './skill-content'
+import { apiUserTexts, skillDocument } from './skill-content'
 import { MESSAGES_READ, messagesDocument } from './messages-content'
 import { AGENT_ROWS, AGENTS_SHOWN, agentDocument, definitionPaths } from './agent-content'
 import type { AgentRead } from './agent-content'
@@ -594,13 +594,24 @@ const readDefinition = async ($: EngineInterface, type: string, source: string |
   return undefined
 }
 
+// A skill's row as a document (skill-content.ts#skillDocument): its runs
+// from the rows, its listing line from the Messages API form, where the
+// engine's reminders are (T29). A refused or failing API read leaves the
+// rows' texts to search (in live use they held none: S6 of the 2026-12-15 feedback).
+const readSkill = ($: EngineInterface, name: string): Promise<ViewDocument> =>
+  readTranscript($, name, async rows => {
+    const api = await $.session.messages({ as: 'api' }).catch(() => undefined)
+
+    return skillDocument(name, rows, Array.isArray(api) ? apiUserTexts(api) : [])
+  })
+
 // An openable item row's document, by its group: a memory file's text (its
 // path is the row's source), a skill's runs (its name is the label), an
 // agent type's agents (`agentSource`: its breakdown source), else a tool
 // row's calls (`names`, as readTools takes them).
 const readItem = ($: EngineInterface, row: ViewRow, names: ReadonlySet<string>, agentSource?: string): Promise<ViewDocument> =>
   row.groupKey === 'memory' && row.source ? readMemory($, row.source)
-  : row.groupKey === 'skill' ? readTranscript($, row.label, rows => skillDocument(row.label, rows))
+  : row.groupKey === 'skill' ? readSkill($, row.label)
   : row.groupKey === 'agent' ? readAgents($, row.label, agentSource)
   : readTools($, row, names)
 

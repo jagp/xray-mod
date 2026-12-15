@@ -3,7 +3,13 @@
 //
 // What the transcript holds for a skill:
 //   - its listing line: the "- name: description" line of the skill listing
-//     the engine attaches for the model (static; best-effort, below)
+//     the engine attaches for the model (static; best-effort, below). That
+//     line is what the row's static number counts (ContextSkill.tokens: "the
+//     listing's estimated tokens"), so it is what an unrun skill shows (T29).
+//     The listing is an attachment, a reminder, which the rows form
+//     ($.session.messages()) doesn't carry: only the Messages API form
+//     ($.session.messages({ as: 'api' }): "reminders as text blocks") does,
+//     so register.tsx#readSkill reads both
 //   - each time the Skill tool ran it (active): an assistant row's tool_use
 //     ({ skill, args }), its result ("Launching skill: …"), and the skill's
 //     body, a user row of its own that follows the result. No id links the
@@ -53,30 +59,50 @@ export const skillRuns = (rows: readonly SessionMessage[], name: string): SkillR
     })
   })
 
-// The skill's line in the newest skill listing the transcript keeps, or
+// A message in the Messages API form, as much of it as the listing search
+// reads (the engine's ApiMessage).
+export type ApiText = { role: string; content: readonly { type: string; text?: unknown }[] }
+
+// The user texts to look for a listing in, oldest first: each user row's
+// text, or each text block of a user message in the API form.
+export const userTexts = (rows: readonly SessionMessage[]): string[] => rows.filter(row => row.role === 'user').map(row => row.text)
+export const apiUserTexts = (messages: readonly ApiText[]): string[] =>
+  messages
+    .filter(message => message.role === 'user')
+    .flatMap(message => (Array.isArray(message.content) ? message.content : []).flatMap(block => (block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])))
+
+// The skill's line in the newest listing among `texts` (oldest first), or
 // undefined. Best-effort: the listing is engine text whose form may change;
-// a line reading "- name: …" is taken as this skill's.
-export const listingLine = (rows: readonly SessionMessage[], name: string): string | undefined => {
+// a line reading "- name: …" (spaces before the dash allowed) is taken as
+// this skill's.
+export const listingLine = (texts: readonly string[], name: string): string | undefined => {
   const prefix = `- ${name}: `
-  for (const row of [...rows].reverse()) {
-    if (row.role !== 'user') continue
-    const line = row.text.split(/\r?\n/).find(text => text.startsWith(prefix))
+  for (const text of [...texts].reverse()) {
+    const line = text.split(/\r?\n/).map(one => one.trimStart()).find(one => one.startsWith(prefix))
     if (line) return line.slice(2)
   }
 
   return undefined
 }
 
+// What an unrun skill's viewport says its static number is (T29; owner,
+// 2026-12-15: "this plugin hasn't run yet ... does nothing to explain the
+// token # being added"), with its listing line shown above it or not.
+export const UNRUN_LISTED = 'No run by the Skill tool in this transcript: its static tokens are the listing line above, its name and description, which the engine sends the model with every request.'
+export const UNRUN_UNLISTED = "No run by the Skill tool in this transcript. Its static tokens are its line in the skill listing (its name and description), which the engine sends the model with every request; that listing isn't in the transcript to show."
+
 // The skill's document:
 //   1. titled by the skill's name, as its table row names it; with more
 //      than one run, that they run oldest first (T27)
-//   2. its listing line, when the transcript keeps one
+//   2. its listing line, when the transcript keeps one: the API form's
+//      texts first (`apiTexts`, where the listing is), then the rows'
 //   3. each run, numbered from the first: its args (if any), its result,
 //      its body (markdown, as the model read it)
-//   4. no Skill-tool run: one line saying so (a skill can sit in the listing
-//      unrun; a typed `/name` runs it with no Skill call, so isn't counted)
-export const skillDocument = (name: string, rows: readonly SessionMessage[]): ViewDocument => {
-  const listing = listingLine(rows, name)
+//   4. no Skill-tool run: a line saying so, and what the static number is
+//      (a skill can sit in the listing unrun; a typed `/name` runs it with
+//      no Skill call, so isn't counted)
+export const skillDocument = (name: string, rows: readonly SessionMessage[], apiTexts: readonly string[] = []): ViewDocument => {
+  const listing = listingLine(apiTexts, name) ?? listingLine(userTexts(rows), name)
   const runs = skillRuns(rows, name)
   const sections: Section[] = [
     ...(listing ? [{ heading: 'listing', mode: 'text' as const, body: listing }] : []), //   2
@@ -86,7 +112,7 @@ export const skillDocument = (name: string, rows: readonly SessionMessage[]): Vi
       { heading: `run ${index + 1} · body`, mode: 'markdown', body: run.body ?? '(not found: no row followed the call)' },
     ]),
   ]
-  if (runs.length === 0) sections.push({ mode: 'text', body: 'No run by the Skill tool in this transcript.' }) // 4
+  if (runs.length === 0) sections.push({ mode: 'text', body: listing ? UNRUN_LISTED : UNRUN_UNLISTED }) //  4
 
   return { title: runs.length > 1 ? oldestFirst(name) : name, sections } //                 1 (its order: T27)
 }
