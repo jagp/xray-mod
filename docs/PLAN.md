@@ -875,8 +875,9 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
 
 ### Phase 7: Post-1.0 feedback (owner, 2026-12-15)
 Owner's live-use notes on 1.0.0, one task each. Screenshots are in
-`docs/feedback/2026-12-15/` (`1.png`–`6.png`, cited as S1–S6). Not yet
-sized or ordered.
+`docs/feedback/2026-12-15/` (`1.png`–`6.png`, cited as S1–S6). Built
+2026-12-15 on feature/post-1.0-feedback, each reviewed by the standing
+reviewer (docs/REVIEW-BRIEF.md); the grades are under Review below.
 
 Questions (answered in the session that recorded them):
 - [x] **Q1 · Static vs active, simply.** Static = what the harness sends
@@ -886,49 +887,95 @@ Questions (answered in the session that recorded them):
   xray-mod loaded (a tool's inputs and results, a skill's loaded body, an
   agent's hand-back): what you spent by using it. A row can have both: an
   MCP server's schemas are static, its call results active.
-- [x] **Q2 · Why "≈ est. / ≈ char÷4".** Column badges
-  (`hooks/display.ts#columnBadges`): static reads "≈ est." in estimate
+- [x] **Q2 · Why "≈ est. / ≈ char÷4".** Column badges (until T19
+  removed them, `hooks/display.ts#columnBadges`): static reads "≈ est." in estimate
   mode, "exact" in exact mode (the engine counted it). Active is always an
   estimate: no per-item count exists for a tool's output or a skill's body,
   so it is characters ÷ 4 (about four characters a token), scaled down to
   fit the Messages total. See T19 (count-mode removal).
 
 Tasks:
-- [ ] **T19 · Remove the estimate / exact count modes.** Owner: "no reason
+- [x] **T19 · Remove the estimate / exact count modes.** Owner: "no reason
   to have estimated at all anymore." Drop the count-mode button, the
   `/xray-mod-count` command, `countMode` setting and column badges;
   decide what the active column's label says once "char÷4" goes (it is
   still an estimate). Touches F3 baselines and QUESTIONS #8, #12.
-- [ ] **T20 · Peer into conversation items.** Extend the memory files'
+  Done: every settled count (open, turn end, compaction,
+  /xray-mod-attribution) is `full` (`register.tsx#SETTLED_DETAIL`);
+  mid-turn counts stay `summary`, so `settleCount` and the baselines
+  stand. Gone: the `countMode` setting, `/xray-mod-count`, the pane's
+  count button, `display.ts#columnBadges` and the badge line
+  (`table-view.ts#headerLine` is one line); the sum line says
+  "active ≈ chars÷4". QUESTIONS #8 (count half) and #12 written back.
+- [x] **T20 · Peer into conversation items.** Extend the memory files'
   expand-and-inspect viewport to every low-level item under Conversation
   (prompt, assistant, hook context, notices, etc.).
-- [ ] **T21 · Delineate the verbatim panel.** Draw a frame or rule
+  Done: classify() already files each row's text under its
+  Conversation item, so the append hook keeps that row's text there too
+  (`register.tsx#keepSpoken`, `conversation-content.ts`): the newest 20
+  per item, 8,000 characters each, module memory (a reload empties it;
+  the document says so), a compaction keeping what came after it as the
+  tally is rebased. The rows read back can't do this: they carry no door.
+  Only Conversation: Engine injections (attachments) stay unopenable.
+- [x] **T21 · Delineate the verbatim panel.** Draw a frame or rule
   around an expanded item's verbatim text so it is visibly separate from
   the table rows above and below (S1).
-- [ ] **T22 · Remove the `[+]` / `[-]` expander.** It duplicates the
+  Done (with T28): each viewport body row sits behind a "│ " rule with a
+  "└──" foot under it (`viewport-layout.ts#framed`, `frameFoot`); text is
+  laid out to `framedWidth`. Client height + 1, `shiftRowsBelow` 1 / 2.
+- [x] **T22 · Remove the `[+]` / `[-]` expander.** It duplicates the
   row's arrow (S2).
-- [ ] **T23 · Delineate the opened-file view.** In the popped-out file /
+  Done: `viewport-model.ts#titleBar` has `[open] [copy]` only; the ▾/▸
+  marker toggles. The fallback keeps its collapse Button (its title isn't
+  pressable).
+- [x] **T23 · Delineate the opened-file view.** In the popped-out file /
   memory view it is unclear where the mod's chrome ends and the file
   begins; reuse T21's framing (S3).
-- [ ] **T24 · Move `[copy]` and `[open]` onto the title line** of that
+  Done: the pop-out's rows are framed as a viewport's (no indent), with
+  the foot under them.
+- [x] **T24 · Move `[copy]` and `[open]` onto the title line** of that
   view (S3).
-- [ ] **T25 · Mark what can expand.** Agent and built-in tool children
+  Done, read as: the pop-out (S3) has close and copy, not open; both now
+  sit on a title line beside the document's title.
+- [x] **T25 · Mark what can expand.** Agent and built-in tool children
   expand but draw exactly like rows that can't (engine injections). Give
   expandable rows a cue.
-- [ ] **T26 · `[open]` does nothing on some viewports.** Seen on
+  Done: an item a press opens is drawn "  ▸ " / "  ▾ " at full
+  brightness (`ViewRow.opens`, `table-view.ts#formatParts`); the rest stay
+  dim behind "·". A past window's rows open nothing, so they stay plain.
+- [x] **T26 · `[open]` does nothing on some viewports.** Seen on
   "transcript · newest 60 rows" (S4). Find which documents have no file
   behind them; fix or hide the button there.
-- [ ] **T27 · Show list order / freshness.** A child list gives no hint
+  Found: not a dead button. The click in the main pane's viewport gives
+  the person that pane, so `$.ui.open`'s `focus` is refused and the
+  pop-out opens as a tab behind (S4 shows the tab). No call raises a pane;
+  mitigated: when `$.ui.panes()` reports it not shown, a toast says
+  'Opened in the "<title>" tab, behind this one'. Live check owed.
+- [x] **T27 · Show list order / freshness.** A child list gives no hint
   which end is newer. Owner's idea: newest lines brightest/boldest,
   fading (still readable) with age; or another cue.
-- [ ] **T28 · Indent expanded descendants.** An expanded row's output
+  Done, with words rather than shading (they read on every surface): a
+  list document's title says its order when it has more than one entry
+  (`viewport-layout.ts#newestFirst` / `oldestFirst`: shifts, tool calls,
+  agents, skill runs, the transcript, a Conversation item), and the Turns
+  tab heads two or more turns with "newest turn first". The table's items
+  are ordered by size, not time; unchanged.
+- [x] **T28 · Indent expanded descendants.** An expanded row's output
   starts flush with the parent row; indent it slightly (S5: step `0` and
   "step 0 · what it added").
-- [ ] **T29 · Explain an unrun skill's static tokens.** An unrun skill
+  Done: the viewport sits `INDENT` (2) columns in under the row it opens
+  from (a Box `marginLeft`, fallback too).
+- [x] **T29 · Explain an unrun skill's static tokens.** An unrun skill
   shows "No run by the Skill tool in this transcript.", which doesn't say
   what its static number (e.g. 322, S6) is. Owner's assumption: the
   listing text (name + trigger description) the harness sends each
   request; verify, then show that listing text instead.
+  Verified: `ContextSkill.tokens` is "the listing's estimated tokens".
+  The listing is a reminder, which the rows form doesn't carry (S6); the
+  Messages API form does ("reminders as text blocks"), so the skill's
+  viewport reads it there (`register.tsx#readSkill`,
+  `skill-content.ts#apiUserTexts`) and an unrun skill says its static
+  tokens are that line. Live check owed: that the API form holds it.
 
 ## Risks and mitigations
 
