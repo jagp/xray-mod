@@ -8,6 +8,7 @@
 
 import type { Node, Table } from './contributions'
 import { pathTail } from './display'
+import { largestFirst } from './viewport-layout'
 
 // One line of the table as drawn:
 //   - group: a top-level row; opens and closes when it has items
@@ -60,7 +61,10 @@ export const clampLabelWidth = (width: number): number => Math.min(60, Math.max(
 // Flatten the table into the rows to draw:
 //   1. every group, in the table's own order
 //   2. under an open group, its items (largest first, as buildTable sorted them),
-//      cut to `childLimit` (the command shows a top 3; the pane shows all)
+//      cut to `childLimit` (the command shows a top 3; the pane shows all);
+//      an open group with more than one item says that order after its name
+//      (T33, owner 2026-12-15: items "which have a parent or ancestor"),
+//      where a narrow name column cuts the note before the name
 //   3. memory-file items show the tail of their path and keep the full path
 //      as their source (not a snapshot's folded "… N more" row)
 //   4. a long open list (over CLOSE_ROW_AFTER items) ends with a closing row
@@ -71,7 +75,8 @@ export const visibleRows = (
 ): ViewRow[] =>
   table.nodes.flatMap(group => {
     const open = group.children.length > 0 && isOpen(group.key)
-    const head = toRow(group, 'group', group.key, group.label, open) //            1
+    const label = open && group.children.length > 1 ? largestFirst(group.label) : group.label
+    const head = toRow(group, 'group', group.key, label, open) //                  1, 2
     if (!open) return [head]
 
     const isMemory = group.key === 'memory'
@@ -84,7 +89,7 @@ export const visibleRows = (
     })
     const foot: ViewRow[] =
       items.length > CLOSE_ROW_AFTER //                                              4
-        ? [{ ...head, kind: 'close', key: `${group.key}#close`, static: 0, active: 0, calls: 0, isInferred: false }]
+        ? [{ ...head, kind: 'close', key: `${group.key}#close`, label: group.label, static: 0, active: 0, calls: 0, isInferred: false }]
         : []
 
     return [head, ...items, ...foot]

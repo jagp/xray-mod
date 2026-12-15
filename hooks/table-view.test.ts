@@ -91,10 +91,19 @@ test('a stored name width is clamped to 8..60; none (null) fits the pane', () =>
 
 test('a line lines its numbers up and marks calls and inferred links', () => {
   const [, skills, item] = visibleRows(TABLE, key => key === 'skill')
-  expect(formatRow(skills!, fmt)).toBe(`▾ ${'Skills'.padEnd(28)}${'200'.padStart(9)}${'3000'.padStart(9)} ×2 ~`)
+  expect(formatRow(skills!, fmt)).toBe(`▾ ${'Skills · largest first'.padEnd(28)}${'200'.padStart(9)}${'3000'.padStart(9)} ×2 ~`)
   expect(formatRow(item!, fmt)).toBe(`  · ${'a'.padEnd(26)}${'100'.padStart(9)}${'2000'.padStart(9)} ×1`)
   const [system] = visibleRows(TABLE, () => false)
   expect(formatRow(system!, fmt)).toBe(`  ${'System prompt & tools'.padEnd(28)}${'5000'.padStart(9)}${'—'.padStart(9)}`)
+})
+
+test("an open group with more than one item says its items run largest first; a narrow column cuts the note first (T33)", () => {
+  const rows = visibleRows(TABLE, key => key === 'skill')
+  expect(rows[1]!.label).toBe('Skills · largest first')
+  expect(formatRow(rows[1]!, fmt, 10).startsWith('▾ Skills · ')).toBe(true) // the name survives the cut
+  expect(visibleRows(TABLE, () => false).find(row => row.key === 'skill')!.label).toBe('Skills') // closed: no note
+  const one = { ...TABLE, nodes: TABLE.nodes.map(node => node.key === 'skill' ? { ...node, children: node.children.slice(0, 1) } : node) }
+  expect(visibleRows(one, key => key === 'skill').find(row => row.key === 'skill')!.label).toBe('Skills') // one item: no order to say
 })
 
 test('one header line names the columns; the sum line checks the total and says active is an estimate (T19)', () => {

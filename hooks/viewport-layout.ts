@@ -27,6 +27,8 @@ export type ViewDocument = { title: string; sections: Section[] }
 // same on every surface, mobile's plain rows included.
 export const newestFirst = (title: string): string => `${title} · newest first`
 export const oldestFirst = (title: string): string => `${title} · oldest first`
+// The Window table's items under a group run by size, not time (T33).
+export const largestFirst = (title: string): string => `${title} · largest first`
 
 // One drawn row: the gutter's text (a line number, or '' for none), the
 // row's text, and how to draw it. A row that is cut rather than wrapped
