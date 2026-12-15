@@ -12,7 +12,7 @@ export const clockTime = (at: number): string => new Date(at).toTimeString().sli
 // document (T8c): one text section, a line per shift, newest first. (A
 // subagent's shift names itself in its cause: "subagent step N".)
 export const shiftDocument = (shifts: readonly Shift[]): ViewDocument => ({
-  title: newestFirst('shifts'), // T27
+  title: shifts.length > 1 ? newestFirst('shifts') : 'shifts', // its order, when there is one to tell (T27)
   sections: [
     {
       mode: 'text',
@@ -41,12 +41,11 @@ export const memoryDocument = (path: string, text: string, cutAt?: number): View
 })
 
 // The autocompact text in the pane's head, fitted to the `room` its row has
-// once the count button (and the cell between them) is drawn (register.tsx,
-// the pane head). Two tiers, never cut inside the number (a cut "967…"
-// misreads as a number):
+// (register.tsx, the pane head: the row is the text's alone since T19).
+// Two tiers, never cut inside the number (a cut "967…" misreads as a number):
 //   1. the long form, "autocompact at 967.0k" ("autocompact off")
 //   2. a short form, "auto 967.0k" ("auto off")
-//   3. nothing, when even that won't fit: the count button keeps the row
+//   3. nothing, when even that won't fit (the pane draws a blank row)
 // `at`: the threshold already formatted (fmt), or undefined when off.
 export const autocompactText = (at: string | undefined, room: number): string => {
   const forms = at === undefined ? ['autocompact off', 'auto off'] : [`autocompact at ${at}`, `auto ${at}`]

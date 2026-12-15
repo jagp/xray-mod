@@ -19,6 +19,11 @@ export type Snapshot = {
   // counts it; a count is diffed against its own (register.tsx#advanceBaselines).
   // Absent before T18.
   baselines?: { summary?: Row[]; full?: Row[] }
+  // 'full' when the breakdown's item lists (skills, MCP tools, memory files,
+  // agents) are a full count's: one, or a summary count that kept the last
+  // full count's lists (T19, register.tsx#measure). Absent: a summary
+  // count's own estimates (no full count yet), or a snapshot from before.
+  itemsDetail?: 'full'
   // The breakdown slice the two-column table is built from, kept so the pane
   // rebuilds the table on every redraw without asking the engine to count
   // again (contributions.ts#buildTable). MCP tools: loaded ones only.

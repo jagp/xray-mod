@@ -171,12 +171,15 @@ export const headerLine = (title: string, labelWidth = LABEL_WIDTH): string =>
 // The closing check: the columns' sum against the window's used tokens;
 // that active is an estimate (characters ÷ 4: no per-item count exists for
 // a tool's output or a skill's body), and the factor it was shrunk by when
-// it overshot Messages.
-export const sumLine = (table: Table, fmt: (n: number) => string): string => {
+// it overshot Messages. `isStaticEstimate`: the static items are a summary
+// count's own estimates, before any full count (register.tsx#measure keeps
+// a full count's otherwise), which the line then says too.
+export const sumLine = (table: Table, fmt: (n: number) => string, isStaticEstimate = false): string => {
   const sum = table.nodes.reduce((total, group) => total + group.static + group.active, 0)
 
   return (
     `sum ${fmt(sum)} of ${fmt(table.total)} used · active ≈ chars÷4` +
-    `${table.scale < 1 ? `, scaled ×${table.scale.toFixed(2)} to fit Messages` : ''}`
+    `${table.scale < 1 ? `, scaled ×${table.scale.toFixed(2)} to fit Messages` : ''}` +
+    `${isStaticEstimate ? ' · static ≈ est. until the first full count' : ''}`
   )
 }

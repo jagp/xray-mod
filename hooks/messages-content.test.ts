@@ -16,6 +16,7 @@ test('the transcript reads oldest first: a prompt, the response, its call', () =
 
 test('a full read says it is the newest rows; none yet says so', () => {
   const full = Array.from({ length: MESSAGES_READ }, () => row({ role: 'user', text: 'hi' }))
-  expect(messagesDocument(full).title).toBe(`transcript · newest ${MESSAGES_READ} rows · oldest first`)
+  expect(messagesDocument(full).title).toBe(`transcript · oldest first · last ${MESSAGES_READ}`) // the order first: a narrow bar cuts the end
   expect(messagesDocument([]).sections.map(one => one.body)).toEqual(['No messages yet.'])
+  expect(messagesDocument([]).title).toBe('transcript') // nothing to order
 })

@@ -275,3 +275,59 @@ test("T18 one subagent's twelve steps are one shift entry", async ($, on) => {
   const { total } = await shiftLog($)
   expect(total).toBe(1)
 })
+
+// T19 (review round 2): every settled count is the full one, and a mid-turn
+// summary count keeps the last full count's static items (its own are local
+// estimates), taking only the window's totals. Before any full count the
+// sum line says the static column is an estimate.
+test('T19 settled counts are full; a mid-turn summary keeps the full static items and only moves the totals', async ($, on) => {
+  const details: unknown[] = []
+  let messages = 10_000
+  const memory = (tokens: number) => [{ path: 'C:\\me\\CLAUDE.md', tokens }]
+  standUp(on, detail => {
+    details.push(detail)
+    return { ...breakdown(messages), memoryFiles: memory(detail === 'full' ? 500 : 900) } // the summary's estimate is off
+  })
+  await run($, 'xrm')
+  await settle()
+  expect(details).toEqual(['full', 'summary']) // the open's full count, seeding its summary baseline alongside
+  const ui = await $.ui.mount({
+    plugin: 'xray-mod', surface: 'mobile', component: 'Pane', requestId: 'xray-mod',
+    props: { title: 'Context', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  })
+  const texts = async () => (await ui.findAll({ type: 'Text' })).map(one => one.text ?? '').join('\n') + (await ui.findAll({ type: 'Button' })).map(one => one.text ?? '').join('\n')
+  expect(await texts()).toMatch(/Memory files\s+500/)
+  expect(await texts()).not.toContain('static ≈ est.')
+
+  // Mid-turn: a step after the first counts summary; Messages moves, the memory row doesn't.
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await step($, 't1', 0)
+  messages = 12_000
+  await call($, 'r1', 'Read', 400)
+  await step($, 't1', 1)
+  await settle()
+  expect(details.at(-1)).toBe('summary')
+  expect(await texts()).toMatch(/Memory files\s+500/)
+  expect(await texts()).toContain('15.0k / 200.0k') // 3k system + 12k Messages: the summary's totals
+  // The turn's end: full again.
+  await $.turn.complete({ turnId: 't1', answer: 'done', durationMs: 1, isAborted: false, reason: 'answer' })
+  await $.session.measure({ changed: ['context'] } as never)
+  await settle()
+  expect(details.at(-1)).toBe('full')
+  await ui.unmount()
+})
+
+test('T19 before any full count, a summary snapshot says its static column is an estimate', async ($, on) => {
+  standUp(on, () => breakdown(10_000))
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await step($, 't1', 0)
+  await step($, 't1', 1) // a mid-turn summary count, no full one yet (the pane was never opened)
+  await settle()
+  const ui = await $.ui.mount({
+    plugin: 'xray-mod', surface: 'mobile', component: 'Pane', requestId: 'xray-mod',
+    props: { title: 'Context', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  })
+  const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text ?? '').join('\n')
+  expect(texts).toContain('static ≈ est. until the first full count')
+  await ui.unmount()
+})

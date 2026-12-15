@@ -464,7 +464,7 @@ const STEP_HEIGHT = 12
 // Why a step's "added" can exceed what its viewport shows.
 const STEP_NOTE = '"added" also counts engine injections the transcript does not list.'
 // The main pane's rows above either tab's own: the header, the autocompact
-// and count row, the tabs, a blank (the 'Pane' ui.render hook, below).
+// row, the tabs, a blank (the 'Pane' ui.render hook, below).
 const PANE_HEAD_ROWS = 4
 // The main pane's tree row where the open step viewport's body starts, set
 // as the pane draws (undefined: none open): the wheel routing's input.
@@ -862,6 +862,13 @@ const measure = async (
   const alongside = isSeeding ? (await $.session.usage({ breakdown: 'summary' })).context.breakdown : undefined
   const { rows, baselines: settled } = settleCount(baselines, detail, categoriesOf(b), alongside && categoriesOf(alongside))
 
+  // The static rows mid-turn (T19, review round 2): a summary count's item
+  // lists are local estimates, and T19 promised exact static numbers. So a
+  // summary count keeps the last full count's lists, which a turn rarely
+  // changes, and takes only its window totals (categories: what Messages
+  // and the used total read now). Before any full count it has only its own
+  // (itemsDetail absent; the sum line then says so: table-view.ts#sumLine).
+  const exactItems = detail === 'summary' && previous && (previous.detail === 'full' || previous.itemsDetail === 'full') ? previous.breakdown : undefined
   const at = await $.clock.now()
   const next: Snapshot = {
     at,
@@ -873,10 +880,11 @@ const measure = async (
     autoCompactAt: b.autoCompactThreshold,
     rows,
     baselines: settled,
+    ...(detail === 'full' || exactItems ? { itemsDetail: 'full' as const } : {}),
     // Just what buildTable reads, copied field by field so the stored value
     // stays small: deferred MCP schemas sit outside the window and are dropped,
     // but every server's two names are kept first (mcpServers), loaded or not.
-    breakdown: {
+    breakdown: exactItems ? { ...exactItems, categories: b.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens })) } : {
       categories: b.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens })),
       skills: b.skills && {
         skillFrontmatter: b.skills.skillFrontmatter.map(s => ({ name: s.name, tokens: s.tokens })),
@@ -1657,7 +1665,7 @@ export const register: Register = (on, options) => {
         if (items.length > 1) itemBodyTop = PANE_HEAD_ROWS + (history.length > 0 ? 1 : 0) + tableItems.length + 1 + 1
         tableItems.push(...items)
       }
-      const sum = sumLine(table, fmt)
+      const sum = sumLine(table, fmt, !past && snap.itemsDetail !== 'full') // live only: a past window is drawn as filed
       tableItems.push(isTablePannable ? { line: { text: sum, dim: true } } : { element: <Text key="sum" dimColor>{sum}</Text> })
       for (const row of past ? [] : deferred) { //                                        3
         tableItems.push({ line: { text: deferredLine(row.name, row.tokens, fmt, width), dim: true } })

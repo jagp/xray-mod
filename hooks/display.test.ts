@@ -41,8 +41,7 @@ test('the shift log as a document: newest first, a line each', () => {
   ])
 })
 
-test('the autocompact text fits the room the count button leaves, never cut mid-number', () => {
-  // room = what the row has left once the count button and the gap are drawn
+test('the autocompact text fits the room its row has, never cut mid-number', () => {
   expect(autocompactText('967.0k', 40)).toBe('autocompact at 967.0k')
   expect(autocompactText('967.0k', 21)).toBe('autocompact at 967.0k')
   expect(autocompactText('967.0k', 20)).toBe('auto 967.0k')

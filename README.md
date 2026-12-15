@@ -61,6 +61,7 @@ Set in `/config` (or `/plugin`, under xray-mod's options):
 ## Status
 
 Feature-complete and in testing toward 1.0. The static column is counted
-exactly (the token-count API, one request per tool schema and memory file, at
-each turn's end); the active column is an estimate (characters ÷ 4, marked `≈`
+exactly (the token-count API, one request per tool schema and memory file, on
+open and at each turn's end; mid-turn it keeps the last exact count, and says
+so on the sum line until there is one); the active column is an estimate (characters ÷ 4, marked `≈`
 on the sum line), scaled to the engine's own Messages count when it exceeds it.

@@ -24,12 +24,14 @@ export const MESSAGES_READ = 60
 
 // The rows as a document, oldest first (the end is the newest, where a
 // following viewport stands):
-//   1. titled by how many rows it holds (a full read: "newest 60 rows"),
-//      and that they run oldest first (T27)
+//   1. titled by the order its rows run in (oldest first, T27), then, for
+//      a full read, how many it holds ("last 60")
 //   2. no rows yet: a line saying so
 //   3. else each row's sections
 export const messagesDocument = (rows: readonly SessionMessage[]): ViewDocument => {
-  const title = oldestFirst(rows.length >= MESSAGES_READ ? `transcript · newest ${MESSAGES_READ} rows` : 'transcript') // 1 (its order: T27)
+  // The order before the count: a narrow title bar cuts from the end (review, T27).
+  const ordered = rows.length > 1 ? oldestFirst('transcript') : 'transcript'
+  const title = rows.length >= MESSAGES_READ ? `${ordered} · last ${MESSAGES_READ}` : ordered //            1 (its order: T27)
   if (rows.length === 0) return { title, sections: [{ mode: 'text', body: 'No messages yet.' }] } //       2
 
   return { title, sections: stepSections(rows) } //                                                       3

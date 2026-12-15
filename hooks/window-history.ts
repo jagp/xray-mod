@@ -10,7 +10,7 @@
 //   1. a count the session.measure hook queued builds the table
 //      (register.tsx#measure): after each turn, or mid-turn when a tick
 //      moved the context (the turn so far, replaced at its end); no other
-//      count (each step, compaction, opening the pane, the count toggle)
+//      count (each step, compaction, opening the pane)
 //      files a window
 //   2. captureWindow folds it into a compact WindowSnapshot for that turn
 //   3. recordWindow files it, replacing that turn's earlier one, unless the

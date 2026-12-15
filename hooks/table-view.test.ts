@@ -101,6 +101,7 @@ test('one header line names the columns; the sum line checks the total and says 
   expect(headerLine('tokens')).toBe(`${'tokens'.padEnd(30)}   static   active`)
   expect(sumLine(TABLE, fmt)).toBe('sum 8300 of 10000 used · active ≈ chars÷4')
   expect(sumLine({ ...TABLE, scale: 0.8 }, fmt)).toBe('sum 8300 of 10000 used · active ≈ chars÷4, scaled ×0.80 to fit Messages')
+  expect(sumLine(TABLE, fmt, true)).toBe('sum 8300 of 10000 used · active ≈ chars÷4 · static ≈ est. until the first full count')
 })
 
 // A deferred row sits on the table's grid: its tokens under the static
