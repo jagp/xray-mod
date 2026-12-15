@@ -996,8 +996,9 @@ Review (standing reviewer, docs/REVIEW-BRIEF.md):
   growth under System prompt & tools); SHIP-WITH-FIXES at 31bc9b9. Its two
   minors fixed after: a category first listed mid-turn counts as moved,
   and the header reads the table's total while the breakdown is kept.
-  Nits left: the `!past` and listing `!e.agentId` guards and the
-  pop-out foot's wrap props are untested.
+  SHIP at 82076bb (round 5), the whole branch. Nits left: the `!past` and
+  listing `!e.agentId` guards, the pop-out foot's wrap props and the kept
+  header's scaled percent are untested.
 
 ## Risks and mitigations
 
