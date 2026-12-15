@@ -168,18 +168,26 @@ export const deferredLine = (name: string, tokens: number, fmt: (n: number) => s
 export const headerLine = (title: string, labelWidth = LABEL_WIDTH): string =>
   `${title.padEnd(labelWidth)}${'static'.padStart(CELL_WIDTH)}${'active'.padStart(CELL_WIDTH)}`
 
+// Are a snapshot's static rows a summary count's own estimates (sumLine's
+// `isStaticEstimate`)? Not a full count's, nor a summary that kept one's
+// (itemsDetail); a full snapshot stored before itemsDetail existed counts
+// as full by its detail.
+export const isStaticEstimate = (snapshot: { detail: 'summary' | 'full'; itemsDetail?: 'full' }): boolean =>
+  snapshot.detail !== 'full' && snapshot.itemsDetail !== 'full'
+
 // The closing check: the columns' sum against the window's used tokens;
 // that active is an estimate (characters ÷ 4: no per-item count exists for
 // a tool's output or a skill's body), and the factor it was shrunk by when
-// it overshot Messages. `isStaticEstimate`: the static items are a summary
-// count's own estimates, before any full count (register.tsx#measure keeps
-// a full count's otherwise), which the line then says too.
+// it overshot Messages. `isStaticEstimate`: the static rows are a summary
+// count's own estimates (before any full count, or mid-turn once a static
+// row moved: register.tsx#measure keeps a full count's otherwise), which
+// the line then says too, until the turn's full count.
 export const sumLine = (table: Table, fmt: (n: number) => string, isStaticEstimate = false): string => {
   const sum = table.nodes.reduce((total, group) => total + group.static + group.active, 0)
 
   return (
     `sum ${fmt(sum)} of ${fmt(table.total)} used · active ≈ chars÷4` +
     `${table.scale < 1 ? `, scaled ×${table.scale.toFixed(2)} to fit Messages` : ''}` +
-    `${isStaticEstimate ? ' · static ≈ est. until the first full count' : ''}`
+    `${isStaticEstimate ? " · static ≈ est. until the turn's full count" : ''}`
   )
 }

@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Node, Table } from './contributions'
-import { CLOSE_ROW_AFTER, deferredLine, fitLabelWidth, formatRow, headerLine, labelWidthFor, sumLine, visibleRows } from './table-view'
+import { CLOSE_ROW_AFTER, deferredLine, fitLabelWidth, formatRow, headerLine, isStaticEstimate, labelWidthFor, sumLine, visibleRows } from './table-view'
 
 // A hand-built table: Skills with two items, Memory with one long path, and
 // a System row that has no items (so it can never open).
@@ -101,7 +101,7 @@ test('one header line names the columns; the sum line checks the total and says 
   expect(headerLine('tokens')).toBe(`${'tokens'.padEnd(30)}   static   active`)
   expect(sumLine(TABLE, fmt)).toBe('sum 8300 of 10000 used · active ≈ chars÷4')
   expect(sumLine({ ...TABLE, scale: 0.8 }, fmt)).toBe('sum 8300 of 10000 used · active ≈ chars÷4, scaled ×0.80 to fit Messages')
-  expect(sumLine(TABLE, fmt, true)).toBe('sum 8300 of 10000 used · active ≈ chars÷4 · static ≈ est. until the first full count')
+  expect(sumLine(TABLE, fmt, true)).toBe('sum 8300 of 10000 used · active ≈ chars÷4 · static ≈ est. until the turn\'s full count')
 })
 
 // A deferred row sits on the table's grid: its tokens under the static
@@ -122,4 +122,11 @@ test('an item a press opens is marked ▸ / ▾; one nothing opens keeps its "·
   expect(formatRow({ ...item, opens: true, isOpen: true }, fmt).startsWith('  ▾ ')).toBe(true)
   // The marker keeps the item's width: the numbers stay in their columns.
   expect(formatRow({ ...item, opens: true }, fmt).length).toBe(formatRow(item, fmt).length)
+})
+
+test("a snapshot's static rows are estimates only when a summary count's own (T19)", () => {
+  expect(isStaticEstimate({ detail: 'full', itemsDetail: 'full' })).toBe(false)
+  expect(isStaticEstimate({ detail: 'full' })).toBe(false) //                 stored before itemsDetail existed
+  expect(isStaticEstimate({ detail: 'summary', itemsDetail: 'full' })).toBe(false) // a summary that kept a full count's
+  expect(isStaticEstimate({ detail: 'summary' })).toBe(true)
 })

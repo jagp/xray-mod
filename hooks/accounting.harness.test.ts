@@ -276,17 +276,32 @@ test("T18 one subagent's twelve steps are one shift entry", async ($, on) => {
   expect(total).toBe(1)
 })
 
-// T19 (review round 2): every settled count is the full one, and a mid-turn
-// summary count keeps the last full count's static items (its own are local
-// estimates), taking only the window's totals. Before any full count the
-// sum line says the static column is an estimate.
-test('T19 settled counts are full; a mid-turn summary keeps the full static items and only moves the totals', async ($, on) => {
+// T19 (review rounds 2 and 3): every settled count is the full one. A
+// mid-turn summary count keeps the last full count's breakdown whole (its
+// own item lists, and its categories, read the static rows differently),
+// with only Messages live, through every step of the turn. Once a static
+// category moves mid-turn (a ToolSearch loading schemas) it shows its own
+// breakdown instead, marked as an estimate, so the growth lands on its row,
+// not on System prompt & tools.
+test('T19 settled counts are full; mid-turn the static rows stay as last counted until one moves', async ($, on) => {
   const details: unknown[] = []
   let messages = 10_000
-  const memory = (tokens: number) => [{ path: 'C:\\me\\CLAUDE.md', tokens }]
+  let mcpLoaded = 0 // a deferred server's schemas, loaded mid-turn
   standUp(on, detail => {
     details.push(detail)
-    return { ...breakdown(messages), memoryFiles: memory(detail === 'full' ? 500 : 900) } // the summary's estimate is off
+    const memory = detail === 'full' ? 500 : 900 // the summary reads the file differently, and steadily
+    return {
+      model: 'test-model', totalTokens: 3_000 + memory + mcpLoaded + messages, rawMaxTokens: 200_000, percentage: 1,
+      categories: [
+        { name: 'System prompt', kind: 'used', color: 'x', tokens: 3_000 },
+        { name: 'Memory files', kind: 'used', color: 'x', tokens: memory },
+        { name: 'MCP tools', kind: 'used', color: 'x', tokens: mcpLoaded },
+        { name: 'Messages', kind: 'used', color: 'x', tokens: messages },
+      ],
+      mcpTools: mcpLoaded ? [{ name: 'mcp__todo__add', serverName: 'todo', tokens: mcpLoaded, isLoaded: true }] : [],
+      memoryFiles: [{ path: 'C:\\me\\CLAUDE.md', tokens: memory }],
+      agents: [],
+    }
   })
   await run($, 'xrm')
   await settle()
@@ -295,25 +310,46 @@ test('T19 settled counts are full; a mid-turn summary keeps the full static item
     plugin: 'xray-mod', surface: 'mobile', component: 'Pane', requestId: 'xray-mod',
     props: { title: 'Context', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
   })
-  const texts = async () => (await ui.findAll({ type: 'Text' })).map(one => one.text ?? '').join('\n') + (await ui.findAll({ type: 'Button' })).map(one => one.text ?? '').join('\n')
-  expect(await texts()).toMatch(/Memory files\s+500/)
-  expect(await texts()).not.toContain('static ≈ est.')
+  const texts = async () => [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))].map(one => one.text ?? '').join('\n')
+  const asCounted = async () => {
+    const shown = await texts()
+    expect(shown).toMatch(/Memory files\s+500/)
+    expect(shown).toMatch(/System prompt & tools\s+3\.0k/) // the summary's 900 doesn't land here
+    expect(shown).not.toContain('static ≈ est.')
+  }
+  await asCounted()
 
-  // Mid-turn: a step after the first counts summary; Messages moves, the memory row doesn't.
+  // Mid-turn, two steps after the first: each counts summary; Messages
+  // moves, the static rows hold, through both (the chain).
   await $.turn.start({ text: 'go', turnId: 't1' })
   await step($, 't1', 0)
   messages = 12_000
-  await call($, 'r1', 'Read', 400)
   await step($, 't1', 1)
   await settle()
   expect(details.at(-1)).toBe('summary')
-  expect(await texts()).toMatch(/Memory files\s+500/)
-  expect(await texts()).toContain('15.0k / 200.0k') // 3k system + 12k Messages: the summary's totals
-  // The turn's end: full again.
+  await asCounted()
+  expect(await texts()).toMatch(/sum 15\.5k of 15\.5k used/) // 3.0k + 500 + 12.0k Messages: live
+  messages = 13_000
+  await step($, 't1', 2)
+  await settle()
+  await asCounted()
+  expect(await texts()).toMatch(/sum 16\.5k of 16\.5k used/)
+
+  // A ToolSearch loads a server mid-turn: its own row at once, marked.
+  mcpLoaded = 3_200
+  await step($, 't1', 3)
+  await settle()
+  const loaded = await texts()
+  expect(loaded).toMatch(/MCP servers\s+3\.2k/)
+  expect(loaded).toMatch(/System prompt & tools\s+3\.0k/)
+  expect(loaded).toContain("static ≈ est. until the turn's full count")
+
+  // The turn's end: full again, unmarked.
   await $.turn.complete({ turnId: 't1', answer: 'done', durationMs: 1, isAborted: false, reason: 'answer' })
   await $.session.measure({ changed: ['context'] } as never)
   await settle()
   expect(details.at(-1)).toBe('full')
+  expect(await texts()).not.toContain('static ≈ est.')
   await ui.unmount()
 })
 
@@ -328,6 +364,6 @@ test('T19 before any full count, a summary snapshot says its static column is an
     props: { title: 'Context', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
   })
   const texts = (await ui.findAll({ type: 'Text' })).map(one => one.text ?? '').join('\n')
-  expect(texts).toContain('static ≈ est. until the first full count')
+  expect(texts).toContain("static ≈ est. until the turn's full count")
   await ui.unmount()
 })

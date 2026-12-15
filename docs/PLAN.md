@@ -907,6 +907,13 @@ Tasks:
   count button, `display.ts#columnBadges` and the badge line
   (`table-view.ts#headerLine` is one line); the sum line says
   "active ≈ chars÷4". QUESTIONS #8 (count half) and #12 written back.
+  Review rounds 2–3: a mid-turn summary count keeps the last full
+  count's breakdown whole, Messages alone live (`register.tsx#measure`,
+  `Snapshot.itemsDetail`), while no static category moves against its
+  baseline; once one does (a ToolSearch's schemas) it shows its own,
+  and the sum line says "static ≈ est. until the turn's full count"
+  (`table-view.ts#isStaticEstimate`). So mid-turn growth lands on its own
+  row, not on System prompt & tools.
 - [x] **T20 · Peer into conversation items.** Extend the memory files'
   expand-and-inspect viewport to every low-level item under Conversation
   (prompt, assistant, hook context, notices, etc.).
@@ -975,7 +982,18 @@ Tasks:
   Messages API form does ("reminders as text blocks"), so the skill's
   viewport reads it there (`register.tsx#readSkill`,
   `skill-content.ts#apiUserTexts`) and an unrun skill says its static
-  tokens are that line. Live check owed: that the API form holds it.
+  tokens are that line. Review round 2: the primary source is now each
+  `skill_listing` attachment row as `session.append` hands it over (the
+  last 8, module memory); the API form is read only for a listing from
+  before the module loaded (it leaves out reminders promoted to system
+  turns). Live check owed: OWNER-CHECKS #16.
+
+Review (standing reviewer, docs/REVIEW-BRIEF.md):
+- Batch 1 (T21–T24, T26, T28): BLOCK at 5d55f32 (two tests that proved
+  less than they said), SHIP at e2b9326 after 43c66e3.
+- Batch 2 (T19, T20, T25, T27, T29): NEEDS-WORK at e2b9326 (mid-turn
+  static estimates unmarked) and at 198ad77 (kept lists filed mid-turn
+  growth under System prompt & tools); round 4 on the fix below.
 
 ## Risks and mitigations
 

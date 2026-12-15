@@ -5,9 +5,11 @@
 ### Removed (breaking)
 
 - The **count mode** setting (`countMode`), the `/xray-mod-count` command and
-  the pane's count button. The static column is always counted exactly now;
-  the column badge line went with them, and the sum line says the active
-  column is an estimate (characters ÷ 4).
+  the pane's count button. The static column is counted exactly at every
+  turn's end and kept through the turn; when a static row moves mid-turn
+  (schemas loaded by a tool search) it shows that turn's estimate until the
+  turn ends, and the sum line says so. The column badge line went too; the
+  sum line says the active column is an estimate (characters ÷ 4).
 
 ### Changed
 

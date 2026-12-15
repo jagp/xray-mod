@@ -9,7 +9,7 @@ import type { Spoken } from './conversation-content'
 import { autocompactText, pillLabel, tabLabels, memoryDocument, pathTail, resolveHref, shiftDocument, toJumpTarget } from './display'
 import type { JumpTarget } from './display'
 import type { Contribution, Row as AttributionRow } from './attribution'
-import { cutName, deferredLine, fitLabelWidth, formatRow, headerLine, labelWidthFor, sumLine, visibleRows } from './table-view'
+import { cutName, deferredLine, fitLabelWidth, formatRow, headerLine, isStaticEstimate, labelWidthFor, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
@@ -876,13 +876,25 @@ const measure = async (
   const alongside = isSeeding ? (await $.session.usage({ breakdown: 'summary' })).context.breakdown : undefined
   const { rows, baselines: settled } = settleCount(baselines, detail, categoriesOf(b), alongside && categoriesOf(alongside))
 
-  // The static rows mid-turn (T19, review round 2): a summary count's item
-  // lists are local estimates, and T19 promised exact static numbers. So a
-  // summary count keeps the last full count's lists, which a turn rarely
-  // changes, and takes only its window totals (categories: what Messages
-  // and the used total read now). Before any full count it has only its own
-  // (itemsDetail absent; the sum line then says so: table-view.ts#sumLine).
-  const exactItems = detail === 'summary' && previous && (previous.detail === 'full' || previous.itemsDetail === 'full') ? previous.breakdown : undefined
+  // The static rows mid-turn (T19, review rounds 2 and 3): a summary
+  // count's item lists are local estimates, and T19 promised exact static
+  // numbers. So a summary count:
+  //   1. while no static category moved against its own baseline (`rows`:
+  //      every used row but Messages within NOISE), keeps the last full
+  //      count's breakdown whole, its Messages row alone set to the
+  //      summary's: the static rows and the System row (total less Messages
+  //      less the items) stay exactly as last counted, Messages is live.
+  //      A full count is that (detail), or a summary that kept one
+  //      (itemsDetail), so it chains through a turn's steps
+  //   2. once one moved (a ToolSearch loading schemas, a nested memory file):
+  //      its own breakdown, so the new row shows at once, unmarked as exact
+  //      (itemsDetail absent; the sum line says so until the turn's full
+  //      count: table-view.ts#sumLine). Kept, the growth would have landed
+  //      on the System row instead
+  const isMessages = (name: string) => /^messages$/i.test(name)
+  const staticMoved = rows.some(row => row.kind === 'used' && !isMessages(row.name) && Math.abs(row.delta) >= NOISE)
+  const exactItems = detail === 'summary' && !staticMoved && previous && (previous.detail === 'full' || previous.itemsDetail === 'full') ? previous.breakdown : undefined
+  const liveMessages = b.categories.find(c => c.kind === 'used' && isMessages(c.name))?.tokens ?? 0
   const at = await $.clock.now()
   const next: Snapshot = {
     at,
@@ -898,7 +910,7 @@ const measure = async (
     // Just what buildTable reads, copied field by field so the stored value
     // stays small: deferred MCP schemas sit outside the window and are dropped,
     // but every server's two names are kept first (mcpServers), loaded or not.
-    breakdown: exactItems ? { ...exactItems, categories: b.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens })) } : {
+    breakdown: exactItems ? { ...exactItems, categories: exactItems.categories.map(c => (c.kind === 'used' && isMessages(c.name) ? { ...c, tokens: liveMessages } : c)) } : {
       categories: b.categories.map(c => ({ name: c.name, kind: c.kind, tokens: c.tokens })),
       skills: b.skills && {
         skillFrontmatter: b.skills.skillFrontmatter.map(s => ({ name: s.name, tokens: s.tokens })),
@@ -1680,7 +1692,7 @@ export const register: Register = (on, options) => {
         if (items.length > 1) itemBodyTop = PANE_HEAD_ROWS + (history.length > 0 ? 1 : 0) + tableItems.length + 1 + 1
         tableItems.push(...items)
       }
-      const sum = sumLine(table, fmt, !past && snap.itemsDetail !== 'full') // live only: a past window is drawn as filed
+      const sum = sumLine(table, fmt, !past && isStaticEstimate(snap)) // live only: a past window is drawn as filed
       tableItems.push(isTablePannable ? { line: { text: sum, dim: true } } : { element: <Text key="sum" dimColor>{sum}</Text> })
       for (const row of past ? [] : deferred) { //                                        3
         tableItems.push({ line: { text: deferredLine(row.name, row.tokens, fmt, width), dim: true } })
