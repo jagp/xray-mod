@@ -41,6 +41,12 @@ export const definitionPaths = (source: string | undefined, type: string, cwd: s
   return root === undefined ? [] : [`${root.replace(/[\\/]+$/, '')}/.claude/agents/${type}.md`]
 }
 
+// How many of a conversation's rows draw as entries of their own: what the
+// model said (with its calls), or a user row with text that carries no tool
+// result (a tool result draws under its call: step-content.ts#stepSections).
+const shownRows = (rows: readonly SessionMessage[]): number =>
+  rows.filter(row => row.role === 'assistant' || ((row.toolResults?.length ?? 0) === 0 && row.text.trim() !== '')).length
+
 // One agent's status line: what it is, where it stands, its tokens and model.
 const statusLine = (info: AgentInfo): string =>
   [info.name ?? info.id, info.status, `${info.tokenCount} tokens`, info.model].filter(Boolean).join(' · ')
@@ -76,7 +82,7 @@ export const agentDocument = (
       : { mode: 'text', body: 'No definition file found (a plugin agent is not looked for).' },
   ]
 
-  const ordered = newest.length > 1 || newest.some(({ rows }) => (rows?.length ?? 0) > 1)
+  const ordered = newest.length > 1 || newest.some(({ rows }) => shownRows(rows ?? []) > 1)
 
   return { title: ordered ? newestFirst(type) : type, sections } //                                                1 (its order: T27, T30)
 }
