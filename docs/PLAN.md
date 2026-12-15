@@ -873,6 +873,63 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   `×N`; a rejected summary count alongside a seeding full one fails that
   count). `Contribution.agentId` is carried and never read.
 
+### Phase 7: Post-1.0 feedback (owner, 2026-12-15)
+Owner's live-use notes on 1.0.0, one task each. Screenshots are in
+`docs/feedback/2026-12-15/` (`1.png`–`6.png`, cited as S1–S6). Not yet
+sized or ordered.
+
+Questions (answered in the session that recorded them):
+- [x] **Q1 · Static vs active, simply.** Static = what the harness sends
+  on *every* request whether used or not (skill listings, tool and MCP
+  schemas, memory files, agent listings, system prompt): fixed rent.
+  Active = what an item has actually *added to the conversation* since
+  xray-mod loaded (a tool's inputs and results, a skill's loaded body, an
+  agent's hand-back): what you spent by using it. A row can have both: an
+  MCP server's schemas are static, its call results active.
+- [x] **Q2 · Why "≈ est. / ≈ char÷4".** Column badges
+  (`hooks/display.ts#columnBadges`): static reads "≈ est." in estimate
+  mode, "exact" in exact mode (the engine counted it). Active is always an
+  estimate: no per-item count exists for a tool's output or a skill's body,
+  so it is characters ÷ 4 (about four characters a token), scaled down to
+  fit the Messages total. See T19 (count-mode removal).
+
+Tasks:
+- [ ] **T19 · Remove the estimate / exact count modes.** Owner: "no reason
+  to have estimated at all anymore." Drop the count-mode button, the
+  `/xray-mod-count` command, `countMode` setting and column badges;
+  decide what the active column's label says once "char÷4" goes (it is
+  still an estimate). Touches F3 baselines and QUESTIONS #8, #12.
+- [ ] **T20 · Peer into conversation items.** Extend the memory files'
+  expand-and-inspect viewport to every low-level item under Conversation
+  (prompt, assistant, hook context, notices, etc.).
+- [ ] **T21 · Delineate the verbatim panel.** Draw a frame or rule
+  around an expanded item's verbatim text so it is visibly separate from
+  the table rows above and below (S1).
+- [ ] **T22 · Remove the `[+]` / `[-]` expander.** It duplicates the
+  row's arrow (S2).
+- [ ] **T23 · Delineate the opened-file view.** In the popped-out file /
+  memory view it is unclear where the mod's chrome ends and the file
+  begins; reuse T21's framing (S3).
+- [ ] **T24 · Move `[copy]` and `[open]` onto the title line** of that
+  view (S3).
+- [ ] **T25 · Mark what can expand.** Agent and built-in tool children
+  expand but draw exactly like rows that can't (engine injections). Give
+  expandable rows a cue.
+- [ ] **T26 · `[open]` does nothing on some viewports.** Seen on
+  "transcript · newest 60 rows" (S4). Find which documents have no file
+  behind them; fix or hide the button there.
+- [ ] **T27 · Show list order / freshness.** A child list gives no hint
+  which end is newer. Owner's idea: newest lines brightest/boldest,
+  fading (still readable) with age; or another cue.
+- [ ] **T28 · Indent expanded descendants.** An expanded row's output
+  starts flush with the parent row; indent it slightly (S5: step `0` and
+  "step 0 · what it added").
+- [ ] **T29 · Explain an unrun skill's static tokens.** An unrun skill
+  shows "No run by the Skill tool in this transcript.", which doesn't say
+  what its static number (e.g. 322, S6) is. Owner's assumption: the
+  listing text (name + trigger description) the harness sends each
+  request; verify, then show that listing text instead.
+
 ## Risks and mitigations
 
 | Risk | Impact | Mitigation |
