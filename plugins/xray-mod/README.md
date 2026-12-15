@@ -41,7 +41,8 @@ box, then Plugins, Add marketplace with `jagp/xray-mod`, then Add plugin.
 - **Messages** tab: the transcript's newest rows, following the end as the
   conversation grows.
 - A viewport scrolls with the wheel or the keys once clicked, copies its
-  whole text, and pops out into a pane of its own.
+  whole text, and pops out into a pane of its own; where that pane would
+  open behind this one, the document shows here instead, with `back`.
 
 Commands beside the pane:
 
@@ -60,7 +61,7 @@ Set in `/config` (or `/plugin`, under xray-mod's options):
 
 ## Status
 
-Feature-complete and in testing toward 1.0. The static column is counted
+Released at 1.0; post-1.0 changes are under Unreleased in CHANGELOG.md. The static column is counted
 exactly (the token-count API, one request per tool schema and memory file, on
 open and at each turn's end; mid-turn it keeps the last exact count until a
 static row moves, such as a tool search loading schemas, and the sum line then

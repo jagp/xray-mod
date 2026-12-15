@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Release note: the interface-layer marketplace entry must change with this
+release, from `source: url` to `git-subdir` with `path: plugins/xray-mod`;
+a ref bump alone installs the repository root, which has no plugin.json.
+
 ### Removed (breaking)
 
 - The **count mode** setting (`countMode`), the `/xray-mod-count` command and
