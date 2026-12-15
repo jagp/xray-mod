@@ -42,10 +42,12 @@ export const definitionPaths = (source: string | undefined, type: string, cwd: s
 }
 
 // How many of a conversation's rows draw as entries of their own: what the
-// model said (with its calls), or a user row with text that carries no tool
+// model said or called (a row with neither draws nothing), or a user row with text that carries no tool
 // result (a tool result draws under its call: step-content.ts#stepSections).
 const shownRows = (rows: readonly SessionMessage[]): number =>
-  rows.filter(row => row.role === 'assistant' || ((row.toolResults?.length ?? 0) === 0 && row.text.trim() !== '')).length
+  rows.filter(row =>
+    row.role === 'assistant' ? row.text.trim() !== '' || row.toolUses.length > 0 // said something or called a tool
+    : (row.toolResults?.length ?? 0) === 0 && row.text.trim() !== '').length
 
 // One agent's status line: what it is, where it stands, its tokens and model.
 const statusLine = (info: AgentInfo): string =>

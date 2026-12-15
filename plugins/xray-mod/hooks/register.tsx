@@ -199,12 +199,17 @@ const popOut = async ($: EngineInterface, key: string) => {
 //   1. forget the page and redraw the tab
 //   2. scroll the window back to the viewport [open] was pressed in (its
 //      Client, or its fallback's Box, carries the viewport's key), since
-//      back is pressed with the window at the page's top
+//      back is pressed with the window at the page's top; `nearest` moves
+//      the least that shows it, so the row it opens from stays in view. A
+//      refusal (the tab not drawn yet, say) is logged: whether the window
+//      lands there is OWNER-CHECKS #15's
 const stopReading = async ($: EngineInterface) => {
   const from = readingFrom
   forgetReading() //                                                          1
   await update($, readingView, sequence => sequence + 1)
-  if (from) await $.ui.scroll({ in: PANE, to: { key: from }, block: 'start' }).catch(() => undefined) // 2
+  if (!from) return
+  const moved = await $.ui.scroll({ in: PANE, to: { key: from } }).catch((error: unknown) => ({ deny: String(error) })) // 2
+  if (moved.deny) $.ui.log(`back: the window stayed at the top (${moved.deny})`)
 }
 
 // Drop the page: the Context pane closing or opening anew (a stale page
@@ -1237,8 +1242,9 @@ export const register: Register = (on, options) => {
     if (!popped) return <Text dimColor>Nothing popped out: press [open] on a viewport.</Text>
     const document = popped
     // This close forgets the document itself, once the close went through
-    // (a refusal rejects), rather than counting on the ui.close hook below
-    // hearing a close this plugin raised (in the test kit it did not).
+    // (a refusal rejects), as well as the ui.close hook below hearing it: the
+    // test kit raises no ui.close. (popOut's own close of a tab behind
+    // leaves that to the hook, and overwrites `popped` at its next press.)
     const closePopout = async () => {
       await $.ui.close({ id: POP_PANE })
       popped = undefined

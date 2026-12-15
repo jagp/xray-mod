@@ -37,6 +37,11 @@ test("an agent's own rows run newest first, each row's sections in their order (
     { role: 'user', text: 'body', toolUses: [], toolResults: [{ tool_use_id: 't1' }] } as never,
   ] }], undefined)
   expect(callAndResult.title).toBe('Explore') // a call and the row carrying its result: one entry
+  const withEmpty = agentDocument('Explore', [{ info: agent('a1', 1), rows: [
+    { role: 'assistant', text: ' ', toolUses: [] },
+    { role: 'assistant', text: 'Done.', toolUses: [] },
+  ] }], undefined)
+  expect(withEmpty.title).toBe('Explore') // a row that draws nothing is no entry
 })
 
 test('agents newest first: a status, what it is doing, then its conversation; the definition last', () => {
