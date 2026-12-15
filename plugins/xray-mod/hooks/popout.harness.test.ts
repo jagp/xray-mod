@@ -128,6 +128,8 @@ test('T32 a pop-out behind the pane becomes a page in the Context pane, and back
   on('ui.close', (_, e) => (closes.push(e.id), { value: undefined }) as never)
   on('ui.copy', (_, e) => (copies.push(e.text), { value: { isCopied: true as const } }))
   on('ui.toast', () => ({ value: undefined }))
+  const logs: string[] = []
+  on('ui.log', (_, e) => (logs.push((e as { text: string }).text), { value: undefined }) as never)
   const kit = await stepViewKit($, on)
   await readThenAnswer(kit, $)
   const ui = await kit.mount('mobile')
@@ -155,6 +157,9 @@ test('T32 a pop-out behind the pane becomes a page in the Context pane, and back
   }
 
   await ui.press({ key: 'read/back' })
+  // A scroll back that can't land is said, not dropped (here the kit refuses
+  // every scroll a plugin makes inside its press).
+  expect(logs.some(line => line.startsWith('xray-mod: back: the window stayed at the top'))).toBe(true)
   const back = (await ui.findAll({ type: 'Button' })).map(one => one.text)
   expect(back).not.toContain('back') // the page is gone
   expect(back.some(label => label?.includes('Turns'))).toBe(true) // the tabs are back

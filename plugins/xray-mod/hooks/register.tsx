@@ -209,7 +209,7 @@ const stopReading = async ($: EngineInterface) => {
   await update($, readingView, sequence => sequence + 1)
   if (!from) return
   const moved = await $.ui.scroll({ in: PANE, to: { key: from } }).catch((error: unknown) => ({ deny: String(error) })) // 2
-  if (moved.deny) $.ui.log(`back: the window stayed at the top (${moved.deny})`)
+  if (moved.deny) $.ui.log(`xray-mod: back: the window stayed at the top (${moved.deny})`)
 }
 
 // Drop the page: the Context pane closing or opening anew (a stale page
