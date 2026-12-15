@@ -18,7 +18,7 @@ test('agents newest first: a status, what it is doing, then its conversation; th
     { info: agent('a1', 1, { name: 'first', model: 'm' }), rows: [{ role: 'assistant', text: 'Found it.', toolUses: [] }] },
     { info: agent('a2', 2, { status: 'completed' }), rows: undefined },
   ], { path: '/repo/.claude/agents/Explore.md', text: '# Explore' })
-  expect(document.title).toBe('Explore')
+  expect(document.title).toBe('Explore · newest first') // more than one agent: its order (T27)
   expect(document.sections.map(one => [one.heading, one.body])).toEqual([
     ['a2 · completed · 1200 tokens', 'a2 is reading'],
     [undefined, "Can't read its conversation."],

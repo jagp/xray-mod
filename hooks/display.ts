@@ -2,6 +2,7 @@
 // T5 pane. Pure: unit-tested in display.test.ts.
 
 import type { Shift } from '../types'
+import { newestFirst } from './viewport-layout'
 import type { ViewDocument } from './viewport-layout'
 
 // How the numbers were counted, from the countMode setting (plugin.json
@@ -18,7 +19,7 @@ export const clockTime = (at: number): string => new Date(at).toTimeString().sli
 // document (T8c): one text section, a line per shift, newest first. (A
 // subagent's shift names itself in its cause: "subagent step N".)
 export const shiftDocument = (shifts: readonly Shift[]): ViewDocument => ({
-  title: 'shifts',
+  title: newestFirst('shifts'), // T27
   sections: [
     {
       mode: 'text',

@@ -23,6 +23,7 @@ import type { SessionMessage, ToolInfo, ToolUseSummary } from 'claude-code'
 
 import { sourceFor } from './attribution'
 import { callSections } from './step-content'
+import { newestFirst } from './viewport-layout'
 import type { Section, ViewDocument } from './viewport-layout'
 
 // The newest calls a document shows; older ones are counted in a line. A
@@ -62,7 +63,8 @@ export const rowTools = (listed: readonly ToolInfo[], group: ToolGroup, names: R
 const shortName = (tool: string): string => tool.replace(/^mcp__.+?__/, '')
 
 // The row's document:
-//   1. titled by the row's label
+//   1. titled by the row's label; with more than one call, that they run
+//      newest first (T27)
 //   2. its calls, newest first, at most CALLS_SHOWN, each numbered by its
 //      place among all the read lists (call 1 the oldest listed): input,
 //      then result
@@ -91,5 +93,5 @@ export const toolDocument = (
     })),
   ]
 
-  return { title, sections } //                                                                         1
+  return { title: calls.length > 1 ? newestFirst(title) : title, sections } //                          1 (its order: T27)
 }

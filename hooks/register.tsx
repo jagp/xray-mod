@@ -1722,6 +1722,7 @@ export const register: Register = (on, options) => {
     stepBodyTop = undefined
     if (isTurnsView) linePresses.clear()
     if (isTurnsView && ledger.length === 0) line({ text: 'No turns yet: the ledger starts with the next turn.', dim: true })
+    if (isTurnsView && ledger.length > 1) line({ text: 'newest turn first', dim: true }) // its order (T27)
     for (const turn of isTurnsView ? [...ledger].reverse() : []) { //               1
       const key = `turn/${turn.turnId}`
       const isOpen = open[key] === true

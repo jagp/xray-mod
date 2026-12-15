@@ -18,6 +18,7 @@
 
 import type { SessionMessage } from 'claude-code'
 
+import { oldestFirst } from './viewport-layout'
 import type { Section, ViewDocument } from './viewport-layout'
 
 const SKILL_TOOL = 'Skill'
@@ -67,7 +68,8 @@ export const listingLine = (rows: readonly SessionMessage[], name: string): stri
 }
 
 // The skill's document:
-//   1. titled by the skill's name, as its table row names it
+//   1. titled by the skill's name, as its table row names it; with more
+//      than one run, that they run oldest first (T27)
 //   2. its listing line, when the transcript keeps one
 //   3. each run, numbered from the first: its args (if any), its result,
 //      its body (markdown, as the model read it)
@@ -86,5 +88,5 @@ export const skillDocument = (name: string, rows: readonly SessionMessage[]): Vi
   ]
   if (runs.length === 0) sections.push({ mode: 'text', body: 'No run by the Skill tool in this transcript.' }) // 4
 
-  return { title: name, sections } //                                                       1
+  return { title: runs.length > 1 ? oldestFirst(name) : name, sections } //                 1 (its order: T27)
 }

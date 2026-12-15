@@ -20,6 +20,7 @@
 import type { AgentInfo, SessionMessage } from 'claude-code'
 
 import { stepSections } from './step-content'
+import { newestFirst } from './viewport-layout'
 import type { Section, ViewDocument } from './viewport-layout'
 
 // The newest agents of a type a document shows, and the newest rows of each
@@ -45,7 +46,9 @@ const statusLine = (info: AgentInfo): string =>
   [info.name ?? info.id, info.status, `${info.tokenCount} tokens`, info.model].filter(Boolean).join(' · ')
 
 // The row's document:
-//   1. titled by the agent type
+//   1. titled by the agent type; with more than one agent shown, that
+//      they run newest first (T27; each one's own rows run oldest first,
+//      as a conversation reads)
 //   2. its agents, newest first, at most AGENTS_SHOWN: each a status section
 //      (the status line, then what it is doing), then its conversation's
 //      newest rows, or a line saying it can't be read
@@ -71,5 +74,5 @@ export const agentDocument = (
       : { mode: 'text', body: 'No definition file found (a plugin agent is not looked for).' },
   ]
 
-  return { title: type, sections } //                                                                             1
+  return { title: newest.length > 1 ? newestFirst(type) : type, sections } //                                    1 (its order: T27)
 }

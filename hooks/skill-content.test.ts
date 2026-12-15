@@ -46,7 +46,10 @@ test("the listing line is the newest listing's '- name: …' line, without its d
 test("the document: its listing, then each run's args, result and body, numbered", () => {
   const rows = [LISTING, row({ role: 'assistant', toolUses: [call('a', 'commit', '-m fix')] }), resultRow('a'), bodyRow('# Commit body')]
   const document = skillDocument('commit', rows)
-  expect(document.title).toBe('commit')
+  expect(document.title).toBe('commit') // one run: no order to tell (T27)
+  // Two runs: the title says they run oldest first, run 1 the oldest.
+  const twice = [...rows, row({ role: 'assistant', toolUses: [call('b', 'commit')] }), resultRow('b'), bodyRow('# Commit body')]
+  expect(skillDocument('commit', twice).title).toBe('commit · oldest first')
   expect(document.sections.map(one => [one.heading, one.mode])).toEqual([
     ['listing', 'text'],
     ['run 1 · args', 'code'],

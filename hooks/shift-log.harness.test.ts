@@ -49,7 +49,7 @@ const setUp = async ($: Engine, on: Parameters<TestBody>[1], count: number, surf
 test('T8c the shift log is a viewport of its own, newest first', async ($, on) => {
   const { ui } = await setUp($, on, 12)
   const drawn = JSON.stringify(await ui.drawn({ in: 'shifts' }))
-  expect(drawn).toContain('shifts  1–6/12')
+  expect(drawn).toContain('shifts · newest first  1–6/12') // its order in its title (T27)
   expect(drawn).toContain('subagent step 11 → 11 msgs, own window')
   expect(drawn).not.toContain('subagent step 5 →')
   await ui.unmount()

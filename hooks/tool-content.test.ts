@@ -35,7 +35,7 @@ test("a row's calls and tools are those the tally files under its names", () => 
 test('the document: calls newest first, numbered from the first, then what the tools say', () => {
   const calls = [use('a', 'mcp__claude_ai_Todoist__find-tasks', 'found'), use('b', 'mcp__claude_ai_Todoist__add-tasks')]
   const document = toolDocument('claude.ai Todoist', 'mcp', calls, [listed('mcp__claude_ai_Todoist__find-tasks', true)])
-  expect(document.title).toBe('claude.ai Todoist')
+  expect(document.title).toBe('claude.ai Todoist · newest first') // more than one call: its order (T27)
   expect(document.sections.map(one => [one.heading, one.body])).toEqual([
     ['call 2 · add-tasks · input', '{\n  "id": "b"\n}'],
     ['call 2 · add-tasks · result', '(no result yet)'],
@@ -54,4 +54,5 @@ test('past CALLS_SHOWN calls the older ones are counted; none, a line says so', 
   expect(sections[0]?.heading).toBe(`call ${CALLS_SHOWN + 3} · input`)
   expect(sections.at(-1)?.body).toBe('3 older calls not shown.')
   expect(toolDocument('linear', 'mcp', [], []).sections.map(one => one.body)).toEqual(['No call in the main transcript.'])
+  expect(toolDocument('Read', 'tool', many.slice(0, 1), []).title).toBe('Read') // one call: no order to tell (T27)
 })

@@ -21,6 +21,13 @@ export type Section = { heading?: string; mode: Mode; body: string }
 
 export type ViewDocument = { title: string; sections: Section[] }
 
+// A list document's title with the order its entries run in (T27; owner,
+// 2026-12-15: "no way to determine what order a child list appears, not
+// even which end is newer vs older"). Words, not shading: they read the
+// same on every surface, mobile's plain rows included.
+export const newestFirst = (title: string): string => `${title} · newest first`
+export const oldestFirst = (title: string): string => `${title} · oldest first`
+
 // One drawn row: the gutter's text (a line number, or '' for none), the
 // row's text, and how to draw it. A row that is cut rather than wrapped
 // (code, a fenced line) also keeps its whole line in `full`, so the view

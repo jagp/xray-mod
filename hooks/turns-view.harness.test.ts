@@ -137,3 +137,22 @@ test('T5b Turns tab on mobile: no Client, the lines are Buttons and Text cut to 
   for (const line of lines) expect(line.length).toBeLessThanOrEqual(24)
   await ui.unmount()
 })
+
+// T27: with more than one turn the list says which end is newest, above it;
+// with one there is no order to tell.
+test('T27 the Turns tab says its turns run newest first, once there are two', async ($, on) => {
+  await setUp($, on)
+  const ui = await $.ui.mount({ plugin: 'xray-mod', surface: 'terminal', component: 'Pane', requestId: PANE, props: PANE_PROPS })
+  await ui.press({ key: 'tab-turns' })
+  expect(await drawnText(ui)).not.toContain('newest turn first')
+  await $.turn.start({ text: 'and again', turnId: 't2' })
+  const stream = $.turn.step({ turnId: 't2', index: 0, model: 'test-model', messageCount: 4 })
+  let step = await stream.next()
+  while (!step.done) step = await stream.next()
+  await $.turn.complete({ turnId: 't2', answer: 'done', durationMs: 1_000, isAborted: false, reason: 'answer' })
+  const lines = (await linesText(ui)).split('\n')
+  expect(lines[0]).toBe('newest turn first')
+  expect(lines[1]).toContain('and again') // the newest under it
+  expect(lines[2]).toContain('read the plan')
+  await ui.unmount()
+})

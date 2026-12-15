@@ -14,6 +14,7 @@
 import type { SessionMessage } from 'claude-code'
 
 import { stepSections } from './step-content'
+import { oldestFirst } from './viewport-layout'
 import type { ViewDocument } from './viewport-layout'
 
 // The newest rows one read takes. Every new row lays the document out again,
@@ -23,11 +24,12 @@ export const MESSAGES_READ = 60
 
 // The rows as a document, oldest first (the end is the newest, where a
 // following viewport stands):
-//   1. titled by how many rows it holds (a full read: "newest 60 rows")
+//   1. titled by how many rows it holds (a full read: "newest 60 rows"),
+//      and that they run oldest first (T27)
 //   2. no rows yet: a line saying so
 //   3. else each row's sections
 export const messagesDocument = (rows: readonly SessionMessage[]): ViewDocument => {
-  const title = rows.length >= MESSAGES_READ ? `transcript · newest ${MESSAGES_READ} rows` : 'transcript' // 1
+  const title = oldestFirst(rows.length >= MESSAGES_READ ? `transcript · newest ${MESSAGES_READ} rows` : 'transcript') // 1 (its order: T27)
   if (rows.length === 0) return { title, sections: [{ mode: 'text', body: 'No messages yet.' }] } //       2
 
   return { title, sections: stepSections(rows) } //                                                       3
