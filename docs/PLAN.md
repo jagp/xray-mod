@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; T14 shipped (review 3: SHIP) and merged; T15 shipped (review 2: SHIP) and merged; T16 shipped (review 1: SHIP) and merged; T17 shipped (review 2: SHIP) and merged; the plan is done, a whole-repo review standing in for Checkpoint C; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md. The whole-repo review graded develop BLOCK at c411fe4; its fixes (T18) went BLOCK → NEEDS-WORK ×2 → SHIP at 9472a84 and merged to develop at 8f12e61 (2026-12-05). Develop stands at the stop line: ready to become a plugin in the marketplace; the version bump (0.9.x), release and marketplace registration are the owner's.  Released as 1.0.0 (2026-12-06). Phase 7, the owner's post-1.0 feedback (T19–T29), recorded 2026-12-15, SHIP at 82076bb. Phase 8 (T30–T34), the answers to the held questions, open.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; T14 shipped (review 3: SHIP) and merged; T15 shipped (review 2: SHIP) and merged; T16 shipped (review 1: SHIP) and merged; T17 shipped (review 2: SHIP) and merged; the plan is done, a whole-repo review standing in for Checkpoint C; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md. The whole-repo review graded develop BLOCK at c411fe4; its fixes (T18) went BLOCK → NEEDS-WORK ×2 → SHIP at 9472a84 and merged to develop at 8f12e61 (2026-12-05). Develop stands at the stop line: ready to become a plugin in the marketplace; the version bump (0.9.x), release and marketplace registration are the owner's.  Released as 1.0.0 (2026-12-06). Phase 7, the owner's post-1.0 feedback (T19–T29), recorded 2026-12-15, SHIP at 82076bb. Phase 8 (T30–T34), the answers to the held questions, built; in review.
 
 ## Overview
 
@@ -629,7 +629,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   - Each agent's conversation reads oldest first under its status, so a
     running agent's newest rows are at the section's foot, and past 40 rows
     the text slides as rows land; `label`, at the top, gives the live gist
-    (QUESTIONS #1: newest first instead?).
+    (reversed by T30).
   - The definition is read once per open; only a settings source looks a
     folder up.
   - No open-file link for the definition (the item viewport's link row):
@@ -715,13 +715,13 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   Secret scan (plugin-authoring's): no known key or token format in 730
   files; six `.trunk/` links not followed (untracked).
   Calls made for the owner:
-  - No LICENSE: which license is the owner's (QUESTIONS #2); validate warns
+  - No LICENSE: which license is the owner's (T31: CC0 1.0); validate warns
     the plugin directory requires one.
   - The version stays 0.1.0; "we'll mark it 0.9.x" is the owner's step
-    (QUESTIONS #4).
+    (released as 1.0.0).
   - Not registered in the owner's central marketplace (marketplace-register):
     the stop line was "ready to be added".
-  - `/xray-mod-viewport-demo` (the T1 spike) still registers (QUESTIONS #3).
+  - `/xray-mod-viewport-demo` (the T1 spike) still registers (kept: the owner called the question obviated).
   - The README gives no version number until the owner's release.
   The install works once develop holding marketplace.json is pushed (at
   T15's merge). Verified: both manifests by `claude plugin validate`; the
@@ -741,7 +741,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   Calls made for the owner:
   - One inversion for the measurement's length, not an animation: a
     flicker would need a timer redrawing the footer several times a second
-    (QUESTIONS #10).
+    (kept: owner, no change).
   - Module memory, not `$.state`: a reload starts the queue over and the
     count with it; an atom would survive a reload mid-count and leave the
     wave turned over. (A first try with an atom read 0 in the kit; review 1
@@ -787,7 +787,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     counts it there (review 1: long cut names took the table Client from
     54.5K to 84K of props; now held near the budget, by test).
   - A memory file's row reveals its path tail (its label), not the whole
-    path (QUESTIONS #11).
+    path (kept: owner, no change).
   Tested: unit (hover, what reveals, where the box goes, a reveal's cost)
   and harness (a cut skill name revealed on a move, hidden on leaving;
   900 long cut names under 70K of props; each fails with its fix off).
@@ -844,7 +844,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     count alongside (it sends no requests); a summary count with no
     baseline while a full one exists waits for that. Lost by diffing like
     against like: a count-mode switch no longer logs the gap between the
-    two counts (QUESTIONS #12).
+    two counts (kept: owner, no change).
   - N1 (re-review): a compaction result is skipped only when `done.skip`
     has a value, not when the key is merely present.
   - F4: `wheelScrollsViewport` takes the pane's viewports as a list, tests
@@ -899,14 +899,14 @@ Tasks:
   to have estimated at all anymore." Drop the count-mode button, the
   `/xray-mod-count` command, `countMode` setting and column badges;
   decide what the active column's label says once "char÷4" goes (it is
-  still an estimate). Touches F3 baselines and QUESTIONS #8, #12.
+  still an estimate). Touches F3 baselines.
   Done: every settled count (open, turn end, compaction,
   /xray-mod-attribution) is `full` (`register.tsx#SETTLED_DETAIL`);
   mid-turn counts stay `summary`, so `settleCount` and the baselines
   stand. Gone: the `countMode` setting, `/xray-mod-count`, the pane's
   count button, `display.ts#columnBadges` and the badge line
   (`table-view.ts#headerLine` is one line); the sum line says
-  "active ≈ chars÷4". QUESTIONS #8 (count half) and #12 written back.
+  "active ≈ chars÷4".
   Review rounds 2–3: a mid-turn summary count keeps the last full
   count's breakdown whole, Messages alone live (`register.tsx#measure`,
   `Snapshot.itemsDetail`), while no static category moves against its
@@ -1032,10 +1032,16 @@ they set, in the owner's words:
   cue): an open group with two or more items reads "Skills · largest
   first" (`table-view.ts#visibleRows`); a narrow name column cuts the note
   before the name. Brightness was not used: since T25 it means "opens".
-- [ ] **T34 · Ship only the plugin** (was question 6). "No, prune this -
+- [x] **T34 · Ship only the plugin** (was question 6). "No, prune this -
   follow the methodology we use in the other interface-layer plugins": the
   plugin moves to `plugins/xray-mod/` (as claude-tui-dashboard does),
   installed by a `git-subdir` source, so docs/ stays out of an install.
+  Done: `git mv` of the manifest, icon, hooks/, types/, tsconfig, LICENSE,
+  README and CHANGELOG into `plugins/xray-mod/`; the repo's marketplace
+  lists `./plugins/xray-mod`; a root README points there. Checks now run
+  on `plugins/xray-mod` (docs/REVIEW-BRIEF.md). Owed at the next release,
+  in interface-layer (another repo's main, the owner's yes): its entry
+  becomes `git-subdir` with `path: plugins/xray-mod`.
 
 Held: question 7 ("this should be only the main branch") and question 8
 (a protocol handler of xray-mod's own, or a shared one by a dependency)
