@@ -136,7 +136,7 @@ type Hit = { from: number; to: number; intent: Intent }
 //      too, so the controls fit on the row the clicks are tested on (down to
 //      21 columns: the marker and the controls alone)
 //   3. append each control label, recording [from, to) columns as we go
-// Example: "▾ transcript  1–12/500  [−] [open] [copy]"
+// Example: "▾ transcript  1–12/500  [open] [copy]"
 const MIN_TITLE = 8
 export const titleBar = (
   title: string,
@@ -146,12 +146,14 @@ export const titleBar = (
   collapsed: boolean,
   columns = Infinity,
 ): { text: string; hits: Hit[] } => {
+  // No [−]/[+] control (owner, 2026-12-15, T22): the marker toggles, and a
+  // second toggle only repeated it. The fallback keeps its collapse Button
+  // (register.tsx#drawViewport): there the title isn't pressable.
   const controls: [string, Intent][] = [
-    [collapsed ? '[+]' : '[−]', { type: 'toggle' }], // first: the fallback's title ends where it starts
-    ['[open]', { type: 'popout' }],
+    ['[open]', { type: 'popout' }], // first: the fallback's title ends where it starts
     ['[copy]', { type: 'copy' }],
   ]
-  const controlsWidth = controls.reduce((sum, [label]) => sum + 1 + label.length, 0) // " [−] [open] [copy]"
+  const controlsWidth = controls.reduce((sum, [label]) => sum + 1 + label.length, 0) // " [open] [copy]"
   const range = total === 0 ? 'empty' : `${startLine + 1}–${startLine + shown}/${total}`
   const marker = `${collapsed ? '▸' : '▾'} `
   const withRange = columns - marker.length - `  ${range} `.length - controlsWidth //       2

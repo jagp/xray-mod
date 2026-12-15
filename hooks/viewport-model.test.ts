@@ -32,23 +32,23 @@ test('toggle collapses; copy and popout leave state alone', () => {
 
 test('each title control is clickable exactly where its label is drawn', () => {
   const { text, hits } = titleBar('demo.txt', 0, 12, TOTAL, false)
-  // The marker first (a toggle too), then the three controls.
-  expect(hits.map(hit => text.slice(hit.from, hit.to))).toEqual(['▾', '[−]', '[open]', '[copy]'])
-  expect(hits.filter(hit => hit.intent.type === 'toggle')).toHaveLength(2)
-  expect(hits[2]?.intent).toEqual({ type: 'popout' })
-  expect(text).toBe('▾ demo.txt  1–12/500  [−] [open] [copy]')
+  // The marker first (the only toggle: no [−]/[+], T22), then the two controls.
+  expect(hits.map(hit => text.slice(hit.from, hit.to))).toEqual(['▾', '[open]', '[copy]'])
+  expect(hits.filter(hit => hit.intent.type === 'toggle')).toHaveLength(1)
+  expect(hits[1]?.intent).toEqual({ type: 'popout' })
+  expect(text).toBe('▾ demo.txt  1–12/500  [open] [copy]')
 })
 
 test('a narrow title row cuts the title, then the range, and keeps both controls', () => {
   const at = (columns: number) => titleBar('step 0 · what it added', 0, 12, TOTAL, false, columns)
-  expect(at(200).text).toBe('▾ step 0 · what it added  1–12/500  [−] [open] [copy]') // room: as is
-  expect(at(47).text).toBe('▾ step 0 · what i…  1–12/500  [−] [open] [copy]')
-  expect(at(31).text).toBe('▾ step 0 · …  [−] [open] [copy]') // too narrow for the range too
-  expect(at(21).text).toBe('▾   [−] [open] [copy]') // no room for any of the title
-  for (const columns of [60, 47, 37, 31, 25, 22, 21]) {
+  expect(at(200).text).toBe('▾ step 0 · what it added  1–12/500  [open] [copy]') // room: as is
+  expect(at(43).text).toBe('▾ step 0 · what i…  1–12/500  [open] [copy]')
+  expect(at(27).text).toBe('▾ step 0 · …  [open] [copy]') // too narrow for the range too
+  expect(at(17).text).toBe('▾   [open] [copy]') // no room for any of the title
+  for (const columns of [60, 43, 33, 27, 21, 18, 17]) {
     const { text, hits } = at(columns)
     expect(text.length).toBeLessThanOrEqual(columns)
-    expect(hits.map(hit => text.slice(hit.from, hit.to))).toEqual(['▾', '[−]', '[open]', '[copy]'])
+    expect(hits.map(hit => text.slice(hit.from, hit.to))).toEqual(['▾', '[open]', '[copy]'])
   }
 })
 
