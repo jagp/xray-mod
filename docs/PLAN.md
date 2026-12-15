@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; T14 shipped (review 3: SHIP) and merged; T15 shipped (review 2: SHIP) and merged; T16 shipped (review 1: SHIP) and merged; T17 shipped (review 2: SHIP) and merged; the plan is done, a whole-repo review standing in for Checkpoint C; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md. The whole-repo review graded develop BLOCK at c411fe4; its fixes (T18) went BLOCK → NEEDS-WORK ×2 → SHIP at 9472a84 and merged to develop at 8f12e61 (2026-12-05). Develop stands at the stop line: ready to become a plugin in the marketplace; the version bump (0.9.x), release and marketplace registration are the owner's.  Released as 1.0.0 (2026-12-06). Phase 7, the owner's post-1.0 feedback (T19–T29), recorded 2026-12-15, open.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; T14 shipped (review 3: SHIP) and merged; T15 shipped (review 2: SHIP) and merged; T16 shipped (review 1: SHIP) and merged; T17 shipped (review 2: SHIP) and merged; the plan is done, a whole-repo review standing in for Checkpoint C; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md. The whole-repo review graded develop BLOCK at c411fe4; its fixes (T18) went BLOCK → NEEDS-WORK ×2 → SHIP at 9472a84 and merged to develop at 8f12e61 (2026-12-05). Develop stands at the stop line: ready to become a plugin in the marketplace; the version bump (0.9.x), release and marketplace registration are the owner's.  Released as 1.0.0 (2026-12-06). Phase 7, the owner's post-1.0 feedback (T19–T29), recorded 2026-12-15, SHIP at 82076bb. Phase 8 (T30–T34), the answers to the held questions, open.
 
 ## Overview
 
@@ -999,6 +999,36 @@ Review (standing reviewer, docs/REVIEW-BRIEF.md):
   SHIP at 82076bb (round 5), the whole branch. Nits left: the `!past` and
   listing `!e.agentId` guards, the pop-out foot's wrap props and the kept
   header's scaled percent are untested.
+
+### Phase 8: Answers to the held questions (owner, 2026-12-15)
+
+The owner answered docs/QUESTIONS.md in place; the answered rows were then
+removed ("don't preserve a record of the answered questions"). The tasks
+they set, in the owner's words:
+
+- [ ] **T30 · Agent rows newest first** (was question 1). "no reverse it
+  so most recent at the top": each agent's own conversation rows in an
+  agent viewport run newest first.
+- [ ] **T31 · License** (was question 2). "use creative commons": CC0 1.0,
+  the Creative Commons text the interface-layer marketplace carries; a
+  LICENSE file and `"license": "CC0-1.0"` in plugin.json.
+- [ ] **T32 · In-pane document with a back control** (was question 14).
+  "yes try the back control": when the pop-out can't come to the front,
+  show the document inside the Context pane with a back control, in place
+  of T26's toast.
+- [ ] **T33 · Say the order of a group's items** (was question 15). "yes I
+  meant items which have a parent or ancestor": the Window table's items
+  under a group run largest first; say so on screen.
+- [ ] **T34 · Ship only the plugin** (was question 6). "No, prune this -
+  follow the methodology we use in the other interface-layer plugins": the
+  plugin moves to `plugins/xray-mod/` (as claude-tui-dashboard does),
+  installed by a `git-subdir` source, so docs/ stays out of an install.
+
+Held: question 7 ("this should be only the main branch") and question 8
+(a protocol handler of xray-mod's own, or a shared one by a dependency)
+need the owner; see docs/QUESTIONS.md. Questions 3, 4, 5 ("obviated") and
+9–13 ("no change", "not an issue", "leave as is") need no work; the
+viewport demo command still ships.
 
 ## Risks and mitigations
 
