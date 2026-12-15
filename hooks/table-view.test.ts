@@ -1,8 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Node, Table } from './contributions'
-import { columnBadges } from './display'
-import { CLOSE_ROW_AFTER, deferredLine, fitLabelWidth, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
+import { CLOSE_ROW_AFTER, deferredLine, fitLabelWidth, formatRow, headerLine, labelWidthFor, sumLine, visibleRows } from './table-view'
 
 // A hand-built table: Skills with two items, Memory with one long path, and
 // a System row that has no items (so it can never open).
@@ -98,23 +97,10 @@ test('a line lines its numbers up and marks calls and inferred links', () => {
   expect(formatRow(system!, fmt)).toBe(`  ${'System prompt & tools'.padEnd(28)}${'5000'.padStart(9)}${'—'.padStart(9)}`)
 })
 
-test('the header carries each column badge and the sum line checks the total', () => {
-  expect(headerLines('tokens', { static: 'exact', active: '≈ est.' })).toEqual([
-    `${'tokens'.padEnd(30)}   static   active`,
-    `${''.padEnd(30)}    exact   ≈ est.`,
-  ])
-  expect(sumLine(TABLE, fmt)).toBe('sum 8300 of 10000 used')
-  expect(sumLine({ ...TABLE, scale: 0.8 }, fmt)).toContain('active scaled ×0.80')
-})
-
-// The real badges, not a stand-in: each column's badge keeps a space before
-// it, so two never run together ("≈ est.≈ chars÷4" at Checkpoint B).
-test('every real badge keeps a space before it in its column', () => {
-  for (const mode of ['exact', 'estimate'] as const) {
-    const badges = columnBadges(mode)
-    const [, badgeLine] = headerLines('tokens', badges)
-    expect(badgeLine).toBe(`${''.padEnd(30)} ${badges.static.padStart(8)} ${badges.active.padStart(8)}`)
-  }
+test('one header line names the columns; the sum line checks the total and says active is an estimate (T19)', () => {
+  expect(headerLine('tokens')).toBe(`${'tokens'.padEnd(30)}   static   active`)
+  expect(sumLine(TABLE, fmt)).toBe('sum 8300 of 10000 used · active ≈ chars÷4')
+  expect(sumLine({ ...TABLE, scale: 0.8 }, fmt)).toBe('sum 8300 of 10000 used · active ≈ chars÷4, scaled ×0.80 to fit Messages')
 })
 
 // A deferred row sits on the table's grid: its tokens under the static

@@ -5,13 +5,6 @@ import type { Shift } from '../types'
 import { newestFirst } from './viewport-layout'
 import type { ViewDocument } from './viewport-layout'
 
-// How the numbers were counted, from the countMode setting (plugin.json
-// userConfig): `estimate` sends no API calls; `exact` asks the engine for a
-// full breakdown, which counts each tool schema and memory file exactly.
-export type CountMode = 'estimate' | 'exact'
-
-export const COUNT_MODES: readonly CountMode[] = ['estimate', 'exact']
-
 // A timestamp as the pane shows it: local "HH:MM" (the shift log, the scrub bar).
 export const clockTime = (at: number): string => new Date(at).toTimeString().slice(0, 5)
 
@@ -45,21 +38,6 @@ export const memoryDocument = (path: string, text: string, cutAt?: number): View
     { mode: /\.md$/i.test(path) ? 'markdown' : 'text', body: text }, //       2
     ...(cutAt === undefined ? [] : [{ mode: 'text' as const, body: `(cut at ${Math.round(cutAt / 1024)} KiB: open the file for the rest)` }]), // 3
   ],
-})
-
-// Read the setting defensively: anything unexpected falls back to estimate,
-// the mode that costs nothing.
-export const toCountMode = (value: unknown): CountMode => (value === 'exact' ? 'exact' : 'estimate')
-
-// The signpost over each column, so nobody mistakes an estimate for a count:
-//   - static: exact only when the engine counted it (full breakdown)
-//   - active: always an estimate; no per-item count exists for a tool's
-//     output or a skill's body, so it is never labelled exact
-// Each badge is at most 8 wide: a column is 9 (table-view.ts#CELL_WIDTH),
-// and a 9-wide badge would touch the one before it ("≈ est.≈ chars÷4").
-export const columnBadges = (mode: CountMode): { static: string; active: string } => ({
-  static: mode === 'exact' ? 'exact' : '≈ est.',
-  active: '≈ char÷4',
 })
 
 // The autocompact text in the pane's head, fitted to the `room` its row has

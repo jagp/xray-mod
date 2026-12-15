@@ -49,7 +49,6 @@ Commands beside the pane:
 |---|---|
 | `/xray-mod-attribution` | The table as text, from a fresh count |
 | `/xray-mod-turns` | The turn ledger as text |
-| `/xray-mod-count [estimate\|exact]` | Show or set how tokens are counted |
 
 ## Settings
 
@@ -57,10 +56,11 @@ Set in `/config` (or `/plugin`, under xray-mod's options):
 
 | Setting | Values | Default | What it does |
 |---|---|---|---|
-| Count mode | `estimate`, `exact` | `exact` | `exact` counts tool schemas and memory files with the token-count API (one request each); per-call activity is always estimated |
 | Jump target | `os`, `claudectl`, `vscode` | `claudectl` | Where a file link opens: `os` a `file:///` link, `claudectl` Explorer with the file selected (needs the claude-tui-dashboard's handler, Windows); `vscode` links as `os` for now |
 
 ## Status
 
-Feature-complete and in testing toward 1.0. Estimates are marked `≈`; the active
-column is scaled to the engine's own Messages count when estimates exceed it.
+Feature-complete and in testing toward 1.0. The static column is counted
+exactly (the token-count API, one request per tool schema and memory file, at
+each turn's end); the active column is an estimate (characters ÷ 4, marked `≈`
+on the sum line), scaled to the engine's own Messages count when it exceeds it.

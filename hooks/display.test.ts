@@ -1,18 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { layout } from './viewport-layout'
-import { autocompactText, clockTime, pillLabel, tabLabels, columnBadges, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
-
-test('the active column is never labelled exact', () => {
-  expect(columnBadges('exact')).toEqual({ static: 'exact', active: '≈ char÷4' })
-  expect(columnBadges('estimate')).toEqual({ static: '≈ est.', active: '≈ char÷4' })
-})
-
-test('an unexpected setting falls back to the free mode', () => {
-  expect(toCountMode('exact')).toBe('exact')
-  expect(toCountMode('EXACT')).toBe('estimate')
-  expect(toCountMode(undefined)).toBe('estimate')
-})
+import { autocompactText, clockTime, pillLabel, tabLabels, memoryDocument, pathTail, resolveHref, shiftDocument, toJumpTarget } from './display'
 
 test('paths keep the part that differs', () => {
   expect(pathTail('C:\\Users\\me\\.claude\\rules\\ASKDONTASS.md')).toBe('…/rules/ASKDONTASS.md')

@@ -161,24 +161,22 @@ export const formatRow = (row: ViewRow, fmt: (n: number) => string, labelWidth =
 export const deferredLine = (name: string, tokens: number, fmt: (n: number) => string, labelWidth = LABEL_WIDTH): string =>
   `□ ${nameCell(name, '□ ', labelWidth)}${cell(tokens, fmt)} (outside window)`
 
-// The two heading lines: column names, then each column's badge
-// (display.ts#columnBadges) so an estimate is never read as a count.
-export const headerLines = (
-  title: string,
-  badges: { static: string; active: string },
-  labelWidth = LABEL_WIDTH,
-): string[] => [
-  `${title.padEnd(labelWidth)}${'static'.padStart(CELL_WIDTH)}${'active'.padStart(CELL_WIDTH)}`,
-  `${''.padEnd(labelWidth)}${badges.static.padStart(CELL_WIDTH)}${badges.active.padStart(CELL_WIDTH)}`,
-]
+// The heading line: the column names. (A second line of count badges,
+// "exact"/"≈ est." over static and "≈ char÷4" over active, went with the
+// count modes: T19, owner 2026-12-15, "no reason to have estimated at all
+// anymore". That active is an estimate is the sum line's to say.)
+export const headerLine = (title: string, labelWidth = LABEL_WIDTH): string =>
+  `${title.padEnd(labelWidth)}${'static'.padStart(CELL_WIDTH)}${'active'.padStart(CELL_WIDTH)}`
 
-// The closing check: the columns' sum against the window's used tokens, and
-// the factor active estimates were shrunk by when they overshot Messages.
+// The closing check: the columns' sum against the window's used tokens;
+// that active is an estimate (characters ÷ 4: no per-item count exists for
+// a tool's output or a skill's body), and the factor it was shrunk by when
+// it overshot Messages.
 export const sumLine = (table: Table, fmt: (n: number) => string): string => {
   const sum = table.nodes.reduce((total, group) => total + group.static + group.active, 0)
 
   return (
-    `sum ${fmt(sum)} of ${fmt(table.total)} used` +
-    `${table.scale < 1 ? ` · active scaled ×${table.scale.toFixed(2)} to fit Messages` : ''}`
+    `sum ${fmt(sum)} of ${fmt(table.total)} used · active ≈ chars÷4` +
+    `${table.scale < 1 ? `, scaled ×${table.scale.toFixed(2)} to fit Messages` : ''}`
   )
 }

@@ -32,7 +32,8 @@ import { mcpServerOf } from './attribution'
 // state contract (types/index.d.ts) because the stored snapshot carries one.
 export type { BreakdownInput }
 
-// The estimate T2 uses; T4 adds an exact mode and the on-screen badge.
+// The estimate T2 uses for the active column (every count since T19 is the
+// full one, which counts the static column exactly).
 export const CHARS_PER_TOKEN = 4
 
 // The table's top-level rows. Order here is display order.

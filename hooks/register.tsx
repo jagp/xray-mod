@@ -6,10 +6,10 @@ import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
 import { buildTable, conversationLabel, mcpServerNames, rebaseTally } from './contributions'
 import { conversationDocument, keep, sinceSeq, textOf } from './conversation-content'
 import type { Spoken } from './conversation-content'
-import { autocompactText, columnBadges, pillLabel, tabLabels, COUNT_MODES, memoryDocument, pathTail, resolveHref, shiftDocument, toCountMode, toJumpTarget } from './display'
-import type { CountMode, JumpTarget } from './display'
+import { autocompactText, pillLabel, tabLabels, memoryDocument, pathTail, resolveHref, shiftDocument, toJumpTarget } from './display'
+import type { JumpTarget } from './display'
 import type { Contribution, Row as AttributionRow } from './attribution'
-import { cutName, deferredLine, fitLabelWidth, formatRow, headerLines, labelWidthFor, sumLine, visibleRows } from './table-view'
+import { cutName, deferredLine, fitLabelWidth, formatRow, headerLine, labelWidthFor, sumLine, visibleRows } from './table-view'
 import type { ViewRow } from './table-view'
 import { completeTurn, finishStep, formatLedger, startStep, startTurn, fitLine, STEP_HEAD, stepLine, totalLine, turnTitle } from './ledger'
 import { bodyRows, cachedViewport, forgetViewport, laidOut, nextState, sliceProps } from './viewport-host'
@@ -844,7 +844,7 @@ const measure = async (
 
   // Diff like against like (T18, final review F3): a summary count and a
   // full one read the same window differently (Checkpoint B: hundreds to
-  // thousands of tokens apart), and exact mode alternates them, mid-turn
+  // thousands of tokens apart), and the counts alternate them, mid-turn
   // and at the turn's end. So each detail keeps a baseline of its own
   // (Snapshot.baselines, advanceBaselines above), meaning "what has been reported, as this detail
   // counts it"; a count is diffed against its own, and the deltas it logs
@@ -915,16 +915,16 @@ const measure = async (
 
 // Measurements run one at a time, in order, so each diff is against the last.
 let queue: Promise<void> = Promise.resolve()
-// The countMode setting (plugin.json userConfig), set by register() at each
-// load. It governs the on-open and after-turn counts: exact -> a full
-// breakdown, estimate -> a summary one. Mid-turn counts are always summary.
-let countMode: CountMode = 'exact'
+// The detail of every settled count (on open, at a turn's end, after a
+// compaction, /xray-mod-attribution): the full breakdown, which counts each
+// tool schema and memory file exactly. There was an `estimate` count mode
+// (summary counts, no requests) until T19 (owner, 2026-12-15: "no reason to
+// have estimated at all anymore"). Mid-turn counts stay summary: they cost
+// nothing, and the baselines diff each detail against its own (settleCount).
+const SETTLED_DETAIL = 'full'
 // The jumpTarget setting (plugin.json userConfig), set by register() at each
 // load: where a source link sends a file (display.ts#resolveHref).
 let jumpTarget: JumpTarget = 'os'
-// Which breakdown a count mode asks the engine for.
-const detailOf = (mode: CountMode) => (mode === 'exact' ? 'full' : 'summary')
-const settledDetail = () => detailOf(countMode)
 // Main-thread tool calls since the last measurement, named for the shift log.
 const causes: string[] = []
 
@@ -966,21 +966,6 @@ const enqueue = (
     }
   })
 
-// Switch the count mode, used by /xray-mod-count and the pane's count button:
-//   1. measure now in the new mode, and wait for it, so the pane's table and
-//      badge change at once instead of at the next turn
-//   2. then write the setting through the engine's config row (the same one
-//      /config shows, the single source of truth); the write reloads this
-//      module and register() reads the new mode, so an open pop-out, whose
-//      document is module memory, is closed first rather than left blank
-// Measuring first matters: after the reload this module's queue starts over.
-const setCountMode = async ($: EngineInterface, mode: CountMode) => {
-  enqueue($, detailOf(mode), `count mode → ${mode}`, { isForced: true }) //     1
-  await queue
-  if (popped) await quietly(() => $.ui.close({ id: POP_PANE })) // a document held: the pop-out is up; a refused close mustn't stop the switch
-  await $.config.set({ key: 'xray-mod.countMode', value: mode }) //            2
-}
-
 // A command's reply after opening a pane: the success line only when the pane
 // is actually drawn; otherwise the engine's own reason it waits undrawn
 // (UiOpenResult.reason: no surface attached, one that places no panes, ...).
@@ -989,23 +974,21 @@ const openedText = (opened: UiOpenResult, okText: string): string =>
 
 const openPane = async ($: EngineInterface) => {
   const opened = await $.ui.open({ id: PANE, title: TITLE })
-  enqueue($, settledDetail(), 'opened') // the count mode decides estimate vs exact (T4)
+  enqueue($, SETTLED_DETAIL, 'opened')
 
   return opened
 }
 
-// What both /xray-mod and /xrm do: open the pane (which starts a count, in
-// the count mode set: M3 of the final review).
+// What both /xray-mod and /xrm do: open the pane (which starts a count).
 // The engine prefixes command output with the plugin name, so the text omits it.
 const openCommand = async ($: EngineInterface) => ({
-  text: openedText(await openPane($), `Opened; ${countMode === 'exact' ? 'exact' : 'estimated'} count running.`),
+  text: openedText(await openPane($), 'Opened; count running.'),
 })
 
 export const register: Register = (on, options) => {
-  // The countMode setting (plugin.json userConfig). Changing it, in /config or
-  // with /xray-mod-count, reloads this module, so reading it once here is enough.
-  countMode = toCountMode(options.countMode)
-  jumpTarget = toJumpTarget(options.jumpTarget) // a change reloads the module too
+  // The jumpTarget setting (plugin.json userConfig). Changing it in /config
+  // reloads this module, so reading it once here is enough.
+  jumpTarget = toJumpTarget(options.jumpTarget)
 
 
   on('session.start', async ($, e, next) => {
@@ -1023,37 +1006,11 @@ export const register: Register = (on, options) => {
       description: 'T1 spike: open a pane with one scrollable viewport over 500 lines',
     })
     await $.command.register({
-      name: 'xray-mod-count',
-      description: 'Show or set how xray-mod counts tokens: estimate | exact',
-    })
-    await $.command.register({
       name: 'xray-mod-turns',
       description: 'The turn ledger: what each recent turn and step cost and added',
     })
 
     return next(e)
-  })
-
-  // /xray-mod-count [estimate|exact]: shows the mode, or sets it through the
-  // engine's config row (xray-mod.countMode), the same one /config shows, so
-  // the setting stays the single source of truth. Setting it reloads the mod.
-  on('command.run', { command: 'xray-mod-count' }, async ($, e) => {
-    const wanted = e.args.trim().toLowerCase()
-    const badges = columnBadges(countMode)
-    if (wanted === '') {
-      return { text: `Count mode: ${countMode} (static ${badges.static}, active ${badges.active}).` }
-    }
-    if (!COUNT_MODES.includes(wanted as CountMode)) {
-      return { text: `Unknown mode "${wanted}". Use: /xray-mod-count ${COUNT_MODES.join(' | ')}` }
-    }
-    await setCountMode($, wanted as CountMode)
-
-    return {
-      text:
-        wanted === 'exact'
-          ? 'Count mode: exact. Tool schemas and memory files are counted by the token-count API (one request each); per-call activity stays estimated.'
-          : 'Count mode: estimate. Local estimates only, no API calls.',
-    }
   })
 
   on('command.run', { command: 'xray-mod-viewport-demo' }, async $ => {
@@ -1229,19 +1186,19 @@ export const register: Register = (on, options) => {
 
   // The two-column table as text, from a fresh count (the pane, below, draws
   // the same rows from the stored snapshot instead).
-  //   1. read a breakdown: summary (local estimate) or, in exact mode, full
-  //      (the engine counts each tool schema and memory file exactly)
+  //   1. read a full breakdown (the engine counts each tool schema and
+  //      memory file exactly: SETTLED_DETAIL)
   //   2. build the table and show every group open, top 3 items each
   //      (table-view.ts#visibleRows, the same lines the pane draws)
-  //   3. head each column with its badge; close with the sum check
+  //   3. head the columns; close with the sum check
   on('command.run', { command: 'xray-mod-attribution' }, async $ => {
     const { tally } = await read($, attribution)
-    const breakdown = (await $.session.usage({ breakdown: settledDetail() })).context.breakdown //  1
+    const breakdown = (await $.session.usage({ breakdown: SETTLED_DETAIL })).context.breakdown //  1
     if (!breakdown) return { text: 'No breakdown yet: the window has no measured response.' }
 
     const table = buildTable(breakdown, tally) //                                                   2
     const rows = visibleRows(table, () => true, 3).map(row => formatRow(row, fmt))
-    const lines = [...headerLines(`tokens · ${countMode} mode`, columnBadges(countMode)), ...rows, sumLine(table, fmt)] // 3
+    const lines = [headerLine('tokens'), ...rows, sumLine(table, fmt)] // 3
 
     return { text: lines.join('\n') }
   })
@@ -1374,7 +1331,7 @@ export const register: Register = (on, options) => {
       await quietly(async () => { //                                              1
         captureTurnId = (await read($, turns)).at(-1)?.turnId
       })
-      enqueue($, settledDetail(), causes.splice(0).join(', ') || 'turn end', { captureTurnId }) // 2
+      enqueue($, SETTLED_DETAIL, causes.splice(0).join(', ') || 'turn end', { captureTurnId }) // 2
     }
 
     return next(e)
@@ -1401,9 +1358,9 @@ export const register: Register = (on, options) => {
       forgetViewport(STEP_KEY) // an open step's rows were read before: read it afresh
       forgetViewport(ITEM_KEY) //  so were an open skill's or tool's calls: renumbered from what is kept
       forgetViewport(MESSAGES_KEY) // and the Messages tab's rows
-      // counted as the turn's end is (settledDetail), so in exact mode it has
-      // a baseline of its own to show the drop against (re-review F3)
-      enqueue($, settledDetail(), `compaction (${e.trigger})`, { isForced: true })
+      // counted as the turn's end is (SETTLED_DETAIL), so it has a baseline
+      // of its own to show the drop against (re-review F3)
+      enqueue($, SETTLED_DETAIL, `compaction (${e.trigger})`, { isForced: true })
       later(async () => {
         const completed = (await read($, turns)).filter(turn => turn.durationMs !== undefined).map(turn => turn.turnId)
         await update($, windows, list => sealWindows(list, completed))
@@ -1447,19 +1404,17 @@ export const register: Register = (on, options) => {
   })
 
   // The main pane, top to bottom:
-  //   1. header: used / max (percent) · model, then autocompact + count toggle
+  //   1. header: used / max (percent) · model, then autocompact
   //   2. tabs (T5b): Window | Turns | Messages (T12), the one in view kept
   //      in the `tab` atom; Messages is the transcript's newest rows in one
   //      viewport that follows the end as rows land (messagesView)
   //   Window tab:
   //   2b. the scrub bar (T5c): step back through past turns' windows
   //      (window-history.ts) and return to live; a past turn draws its
-  //      stored table, header numbers and badges in place of the live ones,
+  //      stored table and header numbers in place of the live ones,
   //      and the deferred rows and shift log (live only) give way to a note
   //   3. the two-column table (T5), rebuilt on every redraw from the stored
   //      snapshot's breakdown slice + the live tally (no engine count here):
-  //        - column badges follow the snapshot's own detail, not the setting,
-  //          since mid-turn measures are always estimates
   //        - on terminal and desktop the table is lines Clients (T8b): it
   //          pans sideways (`tablePan`), and a drag from the name|static
   //          divider sets the name column's width (`labelWidth`; else the
@@ -1504,7 +1459,7 @@ export const register: Register = (on, options) => {
     // scrubs; the Turns tab's header always shows the live window, since
     // its own "past ·" label is in the Window tab alone.
     const past = view === 'window' ? scrubbed(history, await read($, scrub)) : undefined
-    const shown = past ?? snap // whose header numbers and badges to draw
+    const shown = past ?? snap // whose header numbers to draw
     const table = past ? windowTable(past) : buildTable(snap.breakdown, tally) //             3
     const rows = visibleRows(table, key => open[key] === true)
     const columns = e.props.bodyColumns
@@ -1513,7 +1468,6 @@ export const register: Register = (on, options) => {
     // pane's fit, since nothing there can drag or reset it.
     const isTablePannable = drawsClientHere(elements, e.surface, `${TABLE_PREFIX}0`)
     const width = isTablePannable ? labelWidthFor(await read($, labelWidth), columns) : fitLabelWidth(columns)
-    const badges = columnBadges(shown.detail === 'full' ? 'exact' : 'estimate')
     const scrubTo = (turnId: string | null) => update($, scrub, () => turnId)
     const toggle = (key: string) => update($, expanded, all => ({ ...all, [key]: !all[key] }))
 
@@ -1672,9 +1626,9 @@ export const register: Register = (on, options) => {
     // The table (T8b), only while the Window tab shows, as items top to
     // bottom, drawn in lines Clients (drawBlocks) that pan together and
     // whose name|static divider drags:
-    //   1. the two heading lines, the title's divider cell marked where it
-    //      drags (markDivider: a pane-only mark, kept out of table-view.ts,
-    //      which /xray-mod-attribution shares)
+    //   1. the heading line, its divider cell marked where it drags
+    //      (markDivider: a pane-only mark, kept out of table-view.ts, which
+    //      /xray-mod-attribution shares)
     //   2. the rows (rowItems), their presses put in linePresses afresh
     //      (emptied just before, so no press is left from the Turns tab);
     //      the sum line closes the table. Where nothing pans (the fallback)
@@ -1686,9 +1640,8 @@ export const register: Register = (on, options) => {
     const tableItems: PaneItem[] = []
     itemBodyTop = undefined
     if (view === 'window') {
-      const [title = '', badgeLine = ''] = headerLines('tokens', badges, width) //        1
+      const title = headerLine('tokens', width) //                                         1
       tableItems.push({ line: { text: isTablePannable ? markDivider(title, width) : title, bold: true } })
-      tableItems.push({ line: { text: badgeLine, dim: true } })
       linePresses.clear() //                                                              2
       for (const row of rows) {
         const items = await rowItems(row)
@@ -1819,39 +1772,27 @@ export const register: Register = (on, options) => {
       await update($, tab, () => 'messages')
     }
 
-    // The pane's head: PANE_HEAD_ROWS rows (header, autocompact + count,
-    // tabs, a blank), each kept to one row at any width the pane is read at
-    // (the tabs down to about 29 columns):
+    // The pane's head: PANE_HEAD_ROWS rows (header, autocompact, tabs, a
+    // blank), each kept to one row at any width the pane is read at (the
+    // tabs down to about 29 columns):
     //   - the header is cut to the pane (fitLine)
-    //   - the autocompact text gives way to the count button: fitted by
-    //     hand (display.ts#autocompactText) to the room the terminal's
-    //     `[ label ]` frame (label + 4 cells) and the gap leave, so it
-    //     shortens a word at a time and never cuts its number; where a
-    //     button isn't measured in cells (desktop, mobile) truncate-end and
-    //     maxLines={1} still hold it to one row (a phone wraps a cut without
-    //     maxLines)
-    const countLabel = `count: ${countMode}`
-    const autoRoom = columns > 0 ? columns - (countLabel.length + 4) - 1 : Infinity
-    const autoText = autocompactText(snap.autoCompactAt ? fmt(snap.autoCompactAt) : undefined, autoRoom)
+    //   - the autocompact text fitted by hand to the pane
+    //     (display.ts#autocompactText), so it shortens a word at a time and
+    //     never cuts its number; truncate-end and maxLines={1} still hold it
+    //     to one row where text isn't measured in cells (desktop, mobile).
+    //     Too narrow for even its short form: a blank, so the row stays
+    //     (the head is PANE_HEAD_ROWS rows; the wheel's math counts on it).
+    //     The count-mode button that shared this row went with T19
+    const autoText = autocompactText(snap.autoCompactAt ? fmt(snap.autoCompactAt) : undefined, columns > 0 ? columns : Infinity)
     //   - the tab labels shorten a tier at a time to keep their row one row
     //     (display.ts#tabLabels)
     const [windowLabel, turnsLabel, messagesLabel] = tabLabels(columns > 0 ? columns : Infinity, ledger.length)
     return (
       <Box flexDirection="column">
         <Text bold>{fitLine(`${fmt(shown.total)} / ${fmt(shown.max)} (${shown.percent}%) · ${shown.model}`, columns)}</Text>
-        <Box gap={1}>
-          {autoText !== '' && (
-            <Text dimColor wrap="truncate-end" maxLines={1}>
-              {autoText}
-            </Text>
-          )}
-          {/* The count toggle: flips the countMode setting (reloads the mod). */}
-          <Button
-            key="count-mode"
-            label={countLabel}
-            onPress={() => setCountMode($, countMode === 'exact' ? 'estimate' : 'exact')}
-          />
-        </Box>
+        <Text dimColor wrap="truncate-end" maxLines={1}>
+          {autoText || ' '}
+        </Text>
 
         {/* The tabs: the one in view is the primary button; a cell apart, as
             the terminal draws Buttons touching. */}

@@ -1,11 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { columnBadges } from './display'
 import { drawnText, linesKeys, linesText, pressRow } from './lines.kit'
 import type { LinesProps } from './lines-model'
 import { PANE } from './register'
-import { fitLabelWidth, headerLines } from './table-view'
+import { fitLabelWidth, headerLine } from './table-view'
 
 // T5 check, end to end through the engine's test kit: /xrm opens the main
 // pane and measures the window (register.tsx#measure stores the breakdown
@@ -58,9 +57,6 @@ for (const surface of ['terminal', 'desktop'] as const) {
     on('session.usage', () => ({
       value: { context: { window: 200_000, tokens: 53_000, percent: 27, breakdown: BREAKDOWN } } as never,
     }))
-    // The count button's write: captured, not applied (no reload in a test).
-    let written: unknown
-    on('config.set', (_, e) => ((written = e.value), { value: e.value }))
 
     // /xrm opens the pane and queues a measure (register.tsx#enqueue), which
     // the command does not wait for. Its awaits (usage, clock, state) all
@@ -83,8 +79,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     // No turn has run, so no window is stored: no scrub bar (T5c).
     expect(before).not.toContain('live window')
     expect(before).not.toContain('◂ older')
-    // The badge line: /xrm measured in the default exact mode, so static says exact.
-    expect(before).toContain(headerLines('tokens', columnBadges('exact'))[1])
+    // One header line, no count badges (T19): the sum line says active is an estimate.
+    expect(before).not.toContain('≈ est.')
+    expect(before).toContain('active ≈ chars÷4')
 
     // A press on the group row opens it: items appear, largest first.
     await pressRow(ui, 'skill')
@@ -117,14 +114,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await pressRow(ui, 'agent#close')
     expect(await drawnText(ui)).not.toContain('agent-9')
 
-    // The count button: measures in the other mode first, then writes the
-    // setting. The badge follows the new measure (≈ est.) at once, while the
-    // button still names the loaded mode until the write reloads the mod.
-    await ui.press({ key: 'count-mode' })
-    const flipped = await drawnText(ui)
-    expect(written).toBe('estimate')
-    expect(flipped).toContain(headerLines('tokens', columnBadges('estimate'))[1])
-    expect(flipped).toContain('count: exact')
+    // No count-mode button (T19): every settled count is the full one.
+    expect(await ui.find({ key: 'count-mode' } as never)).toBeUndefined()
     await ui.unmount()
   })
 }
@@ -187,6 +178,14 @@ const drag = async (ui: Mounted, key: string, from: number, to: number) => {
   await ui.pointer({ type: 'up', x: to, y: 0, button: 'left', in: key })
 }
 
+// The heading line as the pane draws it at name width `width`: its divider
+// cell marked (register.tsx#markDivider). It stands for the name column's
+// width: the column names start where the name column ends.
+const markedHead = (width: number) => {
+  const title = headerLine('tokens', width)
+  return `${title.slice(0, width)}│${title.slice(width + 1)}`
+}
+
 // A click (down, up, no move) on a block's first row at x.
 const clickAt = async (ui: Mounted, key: string, x: number) => {
   await ui.pointer({ type: 'down', x, y: 0, button: 'left', in: key })
@@ -198,14 +197,13 @@ test('T8b: a drag from the divider resizes the name column, clamped; a click on 
   await pressRow(ui, 'memory') // its file row is a line too since T9: still one block
   expect(await tableBlocks(ui)).toHaveLength(1)
   const auto = fitLabelWidth(50) // 24
-  const badges = columnBadges('exact')
   const [head] = await tableBlocks(ui)
   expect(head!.props.divider).toBe(auto)
-  expect(await linesText(ui)).toContain(headerLines('tokens', badges, auto)[1])
+  expect(await linesText(ui)).toContain(markedHead(auto))
 
   // Right six cells: the name column is 30 wide, on every block.
   await drag(ui, head!.key, auto, auto + 6)
-  expect(await linesText(ui)).toContain(headerLines('tokens', badges, 30)[1])
+  expect(await linesText(ui)).toContain(markedHead(30))
   expect((await tableBlocks(ui)).every(block => block.props.divider === 30)).toBe(true)
 
   // Far right, then far left: held to 60, then to 8.
@@ -232,13 +230,12 @@ test('T8b: off the divider a click still opens a group and a drag pans the whole
   await drag(ui, head!.key, 10, 8) // left two cells, off the divider (20): every block pans two
   for (const block of await tableBlocks(ui)) expect(block.props.column).toBe(2)
   // The title line, its divider cell (20, the static column's first) marked │.
-  const title = headerLines('tokens', columnBadges('exact'), fitLabelWidth(35))[0]!
-  const marked = `${title.slice(0, 20)}│${title.slice(21)}`
+  const marked = markedHead(fitLabelWidth(35))
   expect(await linesText(ui)).toContain(marked.slice(2, 2 + 35))
   await ui.unmount()
 })
 
-test('T8b: at 35 columns every table line, both heading lines too, can be panned into view', async ($, on) => {
+test('T8b: at 35 columns every table line, the heading line too, can be panned into view', async ($, on) => {
   const ui = await openTerminal($, on, 35)
   for (const group of ['skill', 'agent', 'memory']) await pressRow(ui, group) // memory: its file row pans too since T9
   for (const block of await linesKeys(ui)) await ui.resize({ columns: 35, rows: 40, in: block })
@@ -248,9 +245,7 @@ test('T8b: at 35 columns every table line, both heading lines too, can be panned
   const blocks = await tableBlocks(ui)
   const shown = await linesText(ui)
   const texts = blocks.flatMap(block => block.props.rows.map(row => row.text))
-  const headings = headerLines('tokens', columnBadges('exact'), fitLabelWidth(35))
-  expect(texts).toContain(headings[1])
-  expect(texts.some(text => text.startsWith(headings[0]!.slice(0, 20)))).toBe(true)
+  expect(texts).toContain(markedHead(fitLabelWidth(35)))
   expect(texts.some(text => text.startsWith('sum '))).toBe(true)
   expect(texts.some(text => text.includes('agent-9'))).toBe(true)
   expect(texts.some(text => text.includes('My Rules'))).toBe(true) // the file row (its name fitted to the column)
@@ -286,7 +281,7 @@ for (const surface of ['mobile', 'vscode'] as const) {
 
     // Narrower than the sum line: it still wraps whole, as before T8b, not cut to the pane.
     const narrow = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: PANE, props: { ...PANE_PROPS, bodyColumns: 20 } })
-    expect((await narrow.findAll({ type: 'Text' })).map(one => one.text)).toContain('sum 53.0k of 53.0k used')
+    expect((await narrow.findAll({ type: 'Text' })).map(one => one.text)).toContain('sum 53.0k of 53.0k used · active ≈ chars÷4') // a wrapping Text, whole
     await narrow.unmount()
   })
 }

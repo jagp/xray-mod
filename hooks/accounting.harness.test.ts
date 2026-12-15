@@ -108,7 +108,7 @@ test('T18 after a compaction the table counts what landed since, unscaled', asyn
   expect(table).not.toContain('scaled')
 })
 
-test('T18 exact mode alternating summary and full counts logs no shift when nothing moved', async ($, on) => {
+test('T18 alternating summary and full counts logs no shift when nothing moved', async ($, on) => {
   // The same window counted two ways, 600 tokens apart on one row.
   standUp(on, detail => (detail === 'full' ? breakdown(50_000, 40_000) : breakdown(50_000, 40_600)))
   for (const turnId of ['t1', 't2', 't3']) {
@@ -116,7 +116,7 @@ test('T18 exact mode alternating summary and full counts logs no shift when noth
     await step($, turnId, 0)
     await step($, turnId, 1) // a second request: a mid-turn (summary) count
     await $.turn.complete({ turnId, answer: 'done', durationMs: 1, isAborted: false, reason: 'answer' })
-    await $.session.measure({ changed: ['context'] } as never) // the after-turn (full, in exact mode) count
+    await $.session.measure({ changed: ['context'] } as never) // the after-turn (full) count
     await settle()
   }
   await run($, 'xrm')
@@ -162,9 +162,9 @@ const turn = async ($: Engine, turnId: string, requests: number, grow: () => voi
   await settle()
 }
 
-// Final review re-review RE1: in exact mode a turn's end counts full and a
+// Final review re-review RE1: a turn's end counts full and a
 // second request counts summary; each change is logged once, at its own size.
-test('T18 exact mode logs each real change once: three turns of +1.0k, then +2.0k mid-turn and +300 at its end', async ($, on) => {
+test('T18 the counts log each real change once: three turns of +1.0k, then +2.0k mid-turn and +300 at its end', async ($, on) => {
   let messages = 10_000
   standUp(on, detail => (detail === 'full' ? breakdown(messages, 40_000) : breakdown(messages, 40_600)))
   await turn($, 't0', 2) // both details counted once: their baselines set
@@ -238,7 +238,7 @@ const toolTurn = async ($: Engine, turnId: string, grow: (by: number) => void, m
 // or never (the first count a mid-turn summary one), each change is still
 // logged once at its real size, from the first tool-using turn on.
 for (const isOpenedFirst of [true, false]) {
-  test(`T18 exact mode, pane ${isOpenedFirst ? 'opened first' : 'never opened'}: every tool turn's growth is logged at its real size`, async ($, on) => {
+  test(`T18 pane ${isOpenedFirst ? 'opened first' : 'never opened'}: every tool turn's growth is logged at its real size`, async ($, on) => {
     let messages = 10_000
     standUp(on, detail => (detail === 'full' ? breakdown(messages, 40_000) : breakdown(messages, 40_600)))
     const grow = (by: number) => { messages += by }

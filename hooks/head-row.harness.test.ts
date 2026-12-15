@@ -5,11 +5,13 @@ import { PANE } from './register'
 import { settle } from './step-view.kit'
 
 // The narrow-pane fixes (Checkpoint B), pinned on the drawn tree:
-//   1. the autocompact text is fitted to the room the count button leaves
-//      (display.ts#autocompactText), one row on every surface (maxLines)
-//   2. the rows of Buttons are a cell apart (gap={1}): the tabs and the
-//      autocompact row (the scrub bar: turn-snapshots.harness.test.ts; the
-//      pop-out's close/copy: popout.harness.test.ts)
+//   1. the autocompact text is fitted to the pane (display.ts#autocompactText),
+//      one row on every surface (maxLines); too narrow for any form, a blank
+//      that keeps the row. (It shared its row with the count-mode button
+//      until T19.)
+//   2. the rows of Buttons are a cell apart (gap={1}): the tabs (the scrub
+//      bar: turn-snapshots.harness.test.ts; the pop-out's close/copy:
+//      popout.harness.test.ts)
 // The kit hands out the tree, not a painting, so this pins the props that
 // make the drawing; how a terminal paints them is checked live.
 
@@ -40,29 +42,22 @@ const mountAt = async ($: Parameters<TestBody>[0], surface: 'terminal' | 'mobile
   })
 }
 
-// [count mode, threshold (undefined: off), columns, what the autocompact
-// Text reads ('' : not drawn)]. The count button reads "count: exact" (16
-// framed) or "count: estimate" (19 framed), and the gap is 1, so the
-// label's length moves every threshold.
-const CASES: [('exact' | 'estimate'), number | undefined, number, string][] = [
-  ['exact', 967_000, 80, 'autocompact at 967.0k'],
-  ['exact', 967_000, 38, 'autocompact at 967.0k'], // room 21: the long form just fits
-  ['exact', 967_000, 37, 'auto 967.0k'],
-  ['exact', 967_000, 35, 'auto 967.0k'], //            the owner's narrow pane
-  ['exact', 967_000, 28, 'auto 967.0k'], //            room 11
-  ['exact', 967_000, 27, ''], //                       room 10: the button keeps the row
-  ['estimate', 967_000, 41, 'autocompact at 967.0k'], // room 21
-  ['estimate', 967_000, 40, 'auto 967.0k'],
-  ['estimate', 967_000, 31, 'auto 967.0k'], //         room 11
-  ['estimate', 967_000, 30, ''],
-  ['exact', undefined, 32, 'autocompact off'], //      room 15
-  ['exact', undefined, 31, 'auto off'],
-  ['exact', undefined, 24, ''], //                     room 7
+// [threshold (undefined: off), columns, what the autocompact Text reads
+// (' ': the blank that keeps the row)]. The row is the text's alone (T19).
+const CASES: [number | undefined, number, string][] = [
+  [967_000, 80, 'autocompact at 967.0k'],
+  [967_000, 21, 'autocompact at 967.0k'], // the long form just fits
+  [967_000, 20, 'auto 967.0k'],
+  [967_000, 11, 'auto 967.0k'],
+  [967_000, 10, ' '], //                     too narrow for either form
+  [undefined, 15, 'autocompact off'],
+  [undefined, 14, 'auto off'],
+  [undefined, 7, ' '],
 ]
 
-for (const [countMode, threshold, columns, expected] of CASES) {
-  const name = `${countMode}, autocompact ${threshold === undefined ? 'off' : 'on'}, ${columns} columns: the text reads "${expected}", never a cut number`
-  test(name, { options: { countMode } }, async ($, on) => {
+for (const [threshold, columns, expected] of CASES) {
+  const name = `autocompact ${threshold === undefined ? 'off' : 'on'}, ${columns} columns: the text reads "${expected}", never a cut number`
+  test(name, async ($, on) => {
     on('command.register', () => ({ value: { command: 'xrm' } }))
     on('ui.open', () => ({ value: { isPlaced: true } }))
     on('clock.now', () => ({ value: 0 }))
@@ -70,9 +65,10 @@ for (const [countMode, threshold, columns, expected] of CASES) {
     on('session.usage', () => ({ value: { context: { window: 1_000_000, tokens: 53_000, percent: 5, breakdown } } as never }))
     const ui = await mountAt($, 'terminal', columns)
 
+    // The head's second Text: under the header line, above the tabs.
     const texts = (await ui.findAll({ type: 'Text' })) as Found[]
-    const auto = texts.find(found => found.text.startsWith('auto'))
-    expect(auto?.text ?? '').toBe(expected)
+    expect(texts[1]?.text).toBe(expected)
+    expect(texts[1]?.props).toMatchObject({ dimColor: true, maxLines: 1 })
     await ui.unmount()
   })
 }
@@ -88,7 +84,7 @@ for (const surface of ['terminal', 'mobile'] as const) {
     const auto = ((await ui.findAll({ type: 'Text' })) as Found[]).find(found => found.text.startsWith('auto'))
     expect(auto?.props).toMatchObject({ wrap: 'truncate-end', maxLines: 1 }) // a phone wraps a cut without maxLines
     const boxes = (await ui.findAll({ type: 'Box' })) as Found[]
-    expect(boxHolding(boxes, 'count: exact')?.props.gap).toBe(1)
+    expect(boxHolding(boxes, 'count: exact')).toBeUndefined() // the count-mode button is gone (T19)
     expect(boxHolding(boxes, 'Window')?.props.gap).toBe(1)
     await ui.unmount()
   })
