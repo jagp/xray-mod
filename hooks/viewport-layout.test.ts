@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { documentText, layout, rowText, withinBudget, wrap } from './viewport-layout'
+import { documentText, frameFoot, framed, framedWidth, INDENT, layout, rowText, RULE, withinBudget, wrap } from './viewport-layout'
 
 test('wrap breaks at words, splits a too-long word, keeps an empty line', () => {
   expect(wrap('the quick brown fox', 9)).toEqual(['the quick', 'brown fox'])
@@ -87,4 +87,17 @@ test('code rows keep their whole line for panning, cut or not; wrapped text carr
   expect(rows[1]?.full).toBe(`long ${'x'.repeat(40)}`)
   expect(rows[1]?.text).toBe(`long ${'x'.repeat(40)}`.slice(0, textWidth))
   for (const row of rows.slice(2)) expect(row.full).toBeUndefined()
+})
+
+test('a framed row loses the indent and the rule to the frame; an unmeasured width stays unmeasured (T21, T28)', () => {
+  expect(framedWidth(100)).toBe(100 - INDENT - RULE.length) // a viewport in a pane, indented under its row
+  expect(framedWidth(100, 0)).toBe(100 - RULE.length) //       the pop-out: no row above it to indent under
+  expect(framedWidth(0)).toBe(0) //                             layout's own fallback width then applies
+  expect(framedWidth(3)).toBe(1) //                             never below one column
+  expect(framed('text')).toBe('│ text')
+  expect(frameFoot(5)).toBe('└────')
+  // Laid out to the framed width, every framed row fits the region it is drawn in.
+  const region = 40 - INDENT
+  const { rows, gutterWidth } = layout({ title: 't', sections: [{ mode: 'text', body: 'word '.repeat(60) }] }, framedWidth(40))
+  for (const row of rows) expect(framed(rowText(row, gutterWidth)).length).toBeLessThanOrEqual(region)
 })

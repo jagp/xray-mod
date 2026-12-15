@@ -18,7 +18,7 @@ import { AGENT_ROWS, AGENTS_SHOWN, agentDocument, definitionPaths } from './agen
 import type { AgentRead } from './agent-content'
 import { rowCalls, rowTools, toolDocument, wireNames } from './tool-content'
 import type { ToolGroup } from './tool-content'
-import { documentText, layout, rowText, withinBudget } from './viewport-layout'
+import { documentText, frameFoot, framed, framedWidth, INDENT, layout, rowText, withinBudget } from './viewport-layout'
 import type { LineRow, ViewDocument } from './viewport-layout'
 import { clampColumn, FOLLOWING, INITIAL, isOverViewport, titleBar } from './viewport-model'
 import { maxColumnOf, withinLinesBudget } from './lines-model'
@@ -142,6 +142,9 @@ export const POP_PANE = 'xray-mod-view'
 // under the node bound. The rest are in the pane's own copy
 // (viewport-layout.ts#withinBudget).
 const POP_BUDGET = { chars: 80_000, rows: 2_000, rowCost: 80 }
+// What the pop-out's title line leaves its title: the two Buttons, as the
+// terminal draws them ("[ close ]", "[ copy ]"), a cell apart and from the title.
+const POP_CONTROLS_WIDTH = '[ close ] [ copy ] '.length + 1
 // The document popped out, kept at press time (a step's cached document is
 // dropped when another step is picked). Module memory: a reload empties it,
 // and the pane then says so.
@@ -318,41 +321,55 @@ const linesOf = (items: readonly PaneItem[]): LineSpec[] => items.flatMap(item =
 // bold, a fence or quote dim; a style a row lacks is left out, not drawn
 // false, which keeps a long pop-out's tree small), keyed under `key`: the fallback's body and
 // the pop-out's (viewport.tsx draws the same for the Client).
-const rowTexts = (Text: Elements['Text'], key: string, rows: readonly LineRow[], gutterWidth: number) =>
+// `isFramed`: each row behind the frame's rule (viewport-layout.ts#framed).
+const rowTexts = (Text: Elements['Text'], key: string, rows: readonly LineRow[], gutterWidth: number, isFramed = false) =>
   rows.map((row, index) => (
     <Text key={`${key}/row-${index}`} bold={row.style === 'heading' || undefined} dimColor={row.style === 'dim' || undefined}>
-      {rowText(row, gutterWidth)}
+      {isFramed ? framed(rowText(row, gutterWidth)) : rowText(row, gutterWidth)}
     </Text>
   ))
 
+// The rows a drawn viewport adds to its body's (viewport.tsx): the title
+// row above, the frame's foot below.
+const FRAME_ROWS = 2
+
 // Draw one viewport from its props (viewport-host.ts#sliceProps):
 //   - terminal / desktop: the Client (viewport.tsx), title row + body rows
-//   - anywhere else, or after that Client failed there (faulted): the same title and slice as plain rows, then buttons
+//     + the frame's foot, INDENT columns in (viewport-layout.ts#framed)
+//   - anywhere else, or after that Client failed there (faulted): the same title and slice as plain rows, framed, then buttons
 //     for what the Client's keys and title controls do there: a page up or
 //     down, collapse, copy (each runs applyToViewport / copyViewport)
 // `columns`: the pane's width, which the title row is fitted to (0, not
 // laid out yet: no cut).
 const drawViewport = ($: EngineInterface, elements: Elements, surface: Surface, key: string, props: ViewportProps, columns: number) => {
   const { Box, Text, Button } = elements
+  // The region the viewport draws in: the pane less its indent (T28).
+  const region = columns > 0 ? Math.max(1, columns - INDENT) : 0
   if (drawsClientHere(elements, surface, key)) {
-    // Title row + body; a document shorter than the body takes only its rows.
+    // Title row + body + the frame's foot; a document shorter than the body
+    // takes only its rows; collapsed, the title row alone (viewport.tsx).
     const bodyRows = Math.min(props.height, props.total)
-    return <elements.Client key={key} module="./viewport.tsx" props={props} height={props.collapsed ? 1 : bodyRows + 1} />
+    return (
+      <Box key={`${key}/frame`} marginLeft={INDENT}>
+        <elements.Client key={key} module="./viewport.tsx" props={props} height={props.collapsed ? 1 : bodyRows + FRAME_ROWS} />
+      </Box>
+    )
   }
   // The title row up to its first control: "▾ demo  1–12/540".
   // Its controls are Buttons on a row of their own, so the title row needs
-  // no room for them: built whole, then fitted to the pane.
+  // no room for them: built whole, then fitted to the region.
   const bar = titleBar(props.title, props.startLine, props.rows.length, props.total, props.collapsed)
-  const title = fitLine(bar.text.slice(0, bar.hits[1]?.from ?? bar.text.length).trimEnd(), columns > 0 ? columns : Infinity)
+  const title = fitLine(bar.text.slice(0, bar.hits[1]?.from ?? bar.text.length).trimEnd(), region > 0 ? region : Infinity)
   const scroll = (by: number) => applyToViewport($, key, { type: 'scroll', by })
   // Page buttons only when there is somewhere to page to: open, and longer
   // than the viewport. The toggle is a word (a Button draws its own frame).
   const canPage = !props.collapsed && props.total > props.height
 
   return (
-    <Box key={key} flexDirection="column">
+    <Box key={key} flexDirection="column" marginLeft={INDENT}>
       <Text bold>{title}</Text>
-      {!props.collapsed && rowTexts(Text, key, props.rows, props.gutterWidth)}
+      {!props.collapsed && rowTexts(Text, key, props.rows, props.gutterWidth, true)}
+      {!props.collapsed && <Text key={`${key}/foot`} dimColor>{frameFoot(region > 0 ? region : 40)}</Text>}
       {/* A cell apart: the terminal draws Buttons touching (a faulted Client lands here). */}
       <Box gap={1}>
         {canPage && <Button key={`${key}/up`} label="▲ page" onPress={() => scroll(-props.height)} />}
@@ -419,8 +436,8 @@ const paneOffsets: Record<string, number> = {}
 // many rows high, so the log scrolls in place instead of with the pane.
 const SHIFT_KEY = 'shifts'
 const SHIFT_HEIGHT = 6
-// The pane tree rows under the log viewport's body as last drawn: 0 for the
-// Client, 1 for the fallback's button row; undefined while it isn't drawn
+// The pane tree rows under the log viewport's body as last drawn: 1 for the
+// Client (the frame's foot), 2 for the fallback (the foot, its button row); undefined while it isn't drawn
 // (Turns tab, a past window, an empty log). The log is the pane's last
 // thing, so the wheel finds its body from the tree's bottom. Module memory
 // like paneOffsets and stepBodyTop: with a Client surface and a fallback
@@ -1072,16 +1089,21 @@ export const register: Register = (on, options) => {
   // The pop-out pane (T7): the popped document laid out at this pane's own
   // width, every row a plain Text (no Client: the pane scrolls itself), up
   // to POP_BUDGET. Reading `popout` redraws it at each pop-out.
-  //   1. its own close and copy first: the keyboard may stay with the
-  //      main pane the [open] click was in (a focus the person holds is
-  //      refused), so Escape is not the only way out
-  //   2. the rows within POP_BUDGET, and a line for the rest
+  //   1. a title line: the document's title, then its own close and copy
+  //      (T24: the controls on the title line). They matter: the keyboard
+  //      may stay with the main pane the [open] click was in (a focus the
+  //      person holds is refused), so Escape is not the only way out
+  //   2. the rows within POP_BUDGET, framed as a viewport's are (T23,
+  //      viewport-layout.ts#framed; no indent: no row above it), so where
+  //      the mod's chrome ends and the document begins is drawn
+  //   3. the frame's foot, and a line for the rows past the budget
   on('ui.render', { component: 'Pane', requestId: POP_PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     await read($, popout)
     if (!popped) return <Text dimColor>Nothing popped out: press [open] on a viewport.</Text>
     const document = popped
-    const { rows, gutterWidth } = layout(document, e.props.bodyColumns)
+    const columns = e.props.bodyColumns
+    const { rows, gutterWidth } = layout(document, framedWidth(columns, 0))
     const shownRows = withinBudget(rows, gutterWidth, POP_BUDGET)
     const hidden = rows.length - shownRows.length
     // This close forgets the document itself, once the close went through
@@ -1099,11 +1121,13 @@ export const register: Register = (on, options) => {
 
     return (
       <Box flexDirection="column">
-        <Box gap={1}>{/* a cell apart: the terminal draws Buttons touching */}
+        <Box gap={1}>{/* a cell apart: the terminal draws Buttons touching                     1 */}
+          <Text key="pop/title" bold>{fitLine(document.title, Math.max(1, columns - POP_CONTROLS_WIDTH))}</Text>
           <Button key="pop/close" label="close" onPress={closePopout} />
           <Button key="pop/copy" label="copy" onPress={copyAll} />
         </Box>
-        {rowTexts(Text, 'pop', shownRows, gutterWidth)}
+        {rowTexts(Text, 'pop', shownRows, gutterWidth, true) /*                                  2 */}
+        <Text key="pop/foot" dimColor>{frameFoot(columns > 0 ? columns : 40) /*                      3 */}</Text>
         {hidden > 0 && <Text dimColor>{`… ${hidden} more rows: copy has them all.`}</Text>}
       </Box>
     )
@@ -1575,7 +1599,7 @@ export const register: Register = (on, options) => {
       const entry = await laidOut(SHIFT_KEY, documentText(document), columns, SHIFT_HEIGHT, () => document)
       const state = (await read($, viewports))[SHIFT_KEY] ?? INITIAL
       shiftLog = drawViewport($, elements, e.surface, SHIFT_KEY, sliceProps(entry, state), columns)
-      shiftRowsBelow = drawsClientHere(elements, e.surface, SHIFT_KEY) ? 0 : 1 // the fallback's buttons
+      shiftRowsBelow = drawsClientHere(elements, e.surface, SHIFT_KEY) ? 1 : 2 // the frame's foot, then the fallback's buttons
     }
     const liveOnly = past ? (
       <Text dimColor>{fitLine('Deferred rows and shifts show in the live window.', columns)}</Text>

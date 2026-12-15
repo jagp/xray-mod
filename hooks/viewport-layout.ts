@@ -151,6 +151,30 @@ export const withinBudget = (
   return rows.slice(0, count)
 }
 
+// The frame every viewport draws its body in (T21, T28; owner, 2026-12-15:
+// "it's not clear where the mod's chrome ends and the file contents begin"):
+//   ▾ output.md  1–12/128  [open] [copy]   the title row
+//   │ A WebFetch of a 57.3KB docs page…    each body row behind a rule
+//   └─────────────────────────────────     a foot that closes it
+// In the panes the whole viewport also sits INDENT columns in, under the row
+// it opens from (register.tsx#drawViewport); the pop-out has no row above it
+// and isn't indented. Both cost columns the text no longer gets, so a
+// document is laid out to framedWidth (viewport-host.ts#laidOut), never to
+// the pane's whole width: the Client cuts each row to its region, and a row
+// laid out wider would lose its end.
+export const INDENT = 2
+export const RULE = '│ '
+
+// The columns a framed body row's text gets out of `columns`: less the
+// indent and the rule. 0 stays 0 (not measured yet: layout's fallback).
+export const framedWidth = (columns: number, indent = INDENT): number =>
+  columns > 0 ? Math.max(1, columns - indent - RULE.length) : 0
+
+// A body row behind its rule, and the foot under the last one, `columns`
+// wide (the region the viewport draws in).
+export const framed = (text: string): string => `${RULE}${text}`
+export const frameFoot = (columns: number): string => `└${'─'.repeat(Math.max(0, columns - 1))}`
+
 // One row as the Client draws it: the gutter right-aligned and " │ " when
 // the layout has a gutter, then the text.
 export const rowText = (row: LineRow, gutterWidth: number): string =>

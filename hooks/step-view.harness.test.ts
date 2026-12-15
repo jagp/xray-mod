@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { isViewport, pressRow } from './lines.kit'
 import { SUMMARY, readThenAnswer, settle, stepViewKit } from './step-view.kit'
+import { INDENT } from './viewport-layout'
 
 // T6 check, end to end through the engine's test kit: in the Turns tab, a
 // step line opens a viewport on that step's own rows (register.tsx#readStep,
@@ -32,6 +33,10 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(first).toContain('Read · input')
     expect(first).toContain('docs/PLAN.md')
     expect(first).not.toContain('The plan has')
+    // Indented under the step line it opens from (T28): its Client sits in a
+    // Box INDENT columns in.
+    const frame = (await ui.findAll({ type: 'Box' })).find(box => box.key === 'step/frame')
+    expect(frame?.props.marginLeft).toBe(INDENT)
     const total = /1–12\/(\d+)/.exec(first)?.[1]
     expect(Number(total)).toBeGreaterThan(12)
 
@@ -40,10 +45,11 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await viewport()).toContain(`4–15/${total}`)
 
     // Step 1 instead: just the answer, as markdown; a two-row document
-    // ("response" and the answer) takes two body rows plus its title, not
-    // the viewport's full twelve. It opens at its own top.
+    // ("response" and the answer) takes two body rows plus its title and
+    // the frame's foot (T21), not the viewport's full twelve. It opens at
+    // its own top.
     await pressRow(ui, 'turn/t1/1')
-    expect((await ui.findAll({ type: 'Client' })).filter(isViewport)[0]?.props?.height).toBe(3)
+    expect((await ui.findAll({ type: 'Client' })).filter(isViewport)[0]?.props?.height).toBe(4)
     const second = await viewport()
     expect(second).toContain('step 1 · what it added')
     expect(second).toContain('The plan has **20** lines.') // a markdown line, unstyled inline
@@ -66,7 +72,7 @@ test("a narrow pane's step viewport keeps its title controls on one row", async 
   await ui.resize({ columns: 30, rows: 13, in: 'step' }) // the surface lays its region out
   const drawn = (await ui.drawn({ in: 'step' })) as { children: { children: string[] }[] }
   const title = drawn.children[0]?.children[0] ?? ''
-  expect(title.endsWith('[−] [open] [copy]')).toBe(true)
+  expect(title.endsWith('[open] [copy]')).toBe(true)
   expect(title.length).toBeLessThanOrEqual(30)
   await ui.unmount()
 })

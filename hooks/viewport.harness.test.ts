@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { DEMO_DOCUMENT, DEMO_PANE } from './register'
-import { documentText, layout } from './viewport-layout'
+import { documentText, framedWidth, layout } from './viewport-layout'
 import { PAN_STEP, titleBar } from './viewport-model'
 
 // T1 checks a-f (finished in T6), end to end through the engine's test kit:
@@ -17,8 +17,9 @@ import { PAN_STEP, titleBar } from './viewport-model'
 const KEY = 'demo' // the viewport's Client key (register.tsx DEMO_KEY)
 const BODY_TOP = 3 //   first viewport body row in the pane tree (DEMO_BODY_TOP)
 const COLUMNS = 100
-// The demo document laid out at the pane's width: how many rows it runs to.
-const TOTAL = layout(DEMO_DOCUMENT, COLUMNS).rows.length
+// The demo document laid out at the pane's width, less the frame (T21, T28):
+// how many rows it runs to.
+const TOTAL = layout(DEMO_DOCUMENT, framedWidth(COLUMNS)).rows.length
 
 const paneProps = { title: 'Viewport spike', isFocused: true, bodyColumns: COLUMNS, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } as const
 
@@ -81,16 +82,18 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.key({ key: 'home', in: KEY })
     expect(await drawnText(ui)).toContain(`1–12/${TOTAL}`)
 
-    // (d) [−] collapses to the title row; [+] restores it; so does the marker
-    await ui.pointer({ type: 'down', x: controlColumn('[−]', 0, false), y: 0, button: 'left', in: KEY })
-    expect(await drawnText(ui)).toContain('▸ demo')
-    expect(await drawnText(ui)).not.toContain('Viewport demo')
-    await ui.pointer({ type: 'down', x: controlColumn('[+]', 0, true), y: 0, button: 'left', in: KEY })
-    expect(await drawnText(ui)).toContain('Viewport demo')
+    // (d) the ▾ marker collapses to the title row and back: the only toggle
+    // (no [−]/[+] control: T22). Open, the body is framed (T21): each row
+    // behind the rule, a foot under them; collapsed, neither
+    expect(await drawnText(ui)).toContain('│ ')
+    expect(await drawnText(ui)).toContain('└─')
     await ui.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: KEY }) // the ▾ marker
     expect(await drawnText(ui)).toContain('▸ demo')
+    expect(await drawnText(ui)).not.toContain('Viewport demo')
+    expect(await drawnText(ui)).not.toContain('└─')
     await ui.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: KEY })
     expect(await drawnText(ui)).toContain('▾ demo')
+    expect(await drawnText(ui)).toContain('Viewport demo')
 
     // (e) [copy] puts the whole document on the clipboard, not just the slice
     await ui.pointer({ type: 'down', x: controlColumn('[copy]', 0, false), y: 0, button: 'left', in: KEY })
@@ -104,7 +107,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     // A narrower pane lays the text out in more rows; the offset holds.
     await ui.unmount()
     const narrow = await $.ui.mount({ plugin: 'xray-mod', surface, component: 'Pane', requestId: DEMO_PANE, props: { ...paneProps, bodyColumns: 40 } })
-    expect(await drawnText(narrow)).toContain(`1–12/${layout(DEMO_DOCUMENT, 40).rows.length}`)
+    expect(await drawnText(narrow)).toContain(`1–12/${layout(DEMO_DOCUMENT, framedWidth(40)).rows.length}`)
     await narrow.unmount()
   })
 }

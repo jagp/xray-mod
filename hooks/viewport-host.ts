@@ -12,14 +12,14 @@
 // it again. A Client intent for a key not in it is not ours (or not drawn
 // yet since a reload) and is answered with nothing.
 
-import { documentText, layout } from './viewport-layout'
+import { documentText, framedWidth, layout } from './viewport-layout'
 import type { Layout, ViewDocument } from './viewport-layout'
 import { apply, clampColumn, shownOffset } from './viewport-model'
 import type { Intent, ViewportProps, ViewportState } from './viewport-model'
 
 export type Laid = {
   id: string //     which document: a new id lays it out again
-  width: number //  the columns it was laid out to
+  width: number //  the pane columns it was drawn in (its text laid out to framedWidth of them)
   height: number // body rows the viewport shows
   title: string
   document: ViewDocument // as built, for a pop-out to lay out at its own width (T7)
@@ -59,7 +59,8 @@ export const laidOut = async (
   mine.entry = (async () => {
     const document = await build()
     const text = documentText(document)
-    const done = { id, width, height, title: document.title, document, layout: layout(document, width), text, lineCount: text.split('\n').length }
+    // laid out to what a framed body row gets of the pane (viewport-layout.ts#framedWidth)
+    const done = { id, width, height, title: document.title, document, layout: layout(document, framedWidth(width)), text, lineCount: text.split('\n').length }
     if (building.get(key) === mine) laid.set(key, done)
     return done
   })()

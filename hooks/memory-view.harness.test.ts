@@ -163,12 +163,13 @@ test(`T9 with ${turns} turn(s): the wheel takes exactly the memory viewport's tw
     await tickAt(row)
     if (paneScrolls() === before) taken.push(row)
   }
-  // The memory viewport's twelve, then the log's six at the bottom. The
+  // The memory viewport's twelve, then the log's six at the bottom, above
+  // its frame's foot (T21). The
   // first: under the pane's 4 head rows, the scrub bar's one row once a
   // turn is filed, the table's first block (both heading lines, System
   // prompt, Memory files, the file's row) and the viewport's title row.
   const first = 4 + turns + 5 + 1
-  expect(taken).toEqual([...Array.from({ length: 12 }, (_, index) => first + index), ...Array.from({ length: 6 }, (_, index) => CONTENT_ROWS - 6 + index)])
+  expect(taken).toEqual([...Array.from({ length: 12 }, (_, index) => first + index), ...Array.from({ length: 6 }, (_, index) => CONTENT_ROWS - 7 + index)])
   // Twelve ticks moved the file twelve lines down, six moved the log six.
   expect(await memoryRange(ui)).toBe('13–24/30')
   const log = (await ui.findAll({ type: 'Client' })).find(one => one.key === 'shifts')

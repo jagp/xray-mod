@@ -9,14 +9,16 @@ import { agentSteps, stepViewKit, viewportRange } from './step-view.kit'
 // shift log is a viewport of its own (key "shifts", six rows high) that the
 // wheel scrolls in place, instead of the log scrolling with the pane. The
 // log is the pane's last thing, so the wheel finds its body from the tree's
-// bottom (ui.scroll's contentRows), above the fallback's button row where
-// there is one.
+// bottom (ui.scroll's contentRows), above the frame's foot (T21) and the
+// fallback's button row where there is one.
 
 type Engine = Parameters<TestBody>[0]
 
 // The pane's tree, as ui.scroll would report it: any count works, since the
 // log's body is measured up from its bottom.
 const CONTENT_ROWS = 40
+// The log's last body row in the tree on a Client surface: above the frame's foot.
+const LAST_BODY_ROW = CONTENT_ROWS - 2
 
 // The log's range ("1–6/12"), from whichever drawing the surface has.
 const logRange = (ui: Parameters<typeof viewportRange>[0]) => viewportRange(ui, 'shifts', 'shifts')
@@ -53,13 +55,15 @@ test('T8c the shift log is a viewport of its own, newest first', async ($, on) =
   await ui.unmount()
 })
 
-for (const [surface, below, offset] of [['terminal', 0, 0], ['terminal', 0, 5], ['mobile', 1, 0]] as const) {
+// `below`: the tree rows under the log's body, the frame's foot and (on the
+// fallback) its button row.
+for (const [surface, below, offset] of [['terminal', 1, 0], ['terminal', 1, 5], ['mobile', 2, 0]] as const) {
   test(`T8c on ${surface}, the pane ${offset} rows down: the wheel takes exactly the log's six rows`, async ($, on) => {
     const { kit, ui, tickAt } = await setUp($, on, 12, surface, offset)
     const last = CONTENT_ROWS - 1 - below // the log's last body row in the tree
-    // Just above the log's body, and (on the fallback) its button row: the pane's.
+    // Just above the log's body, and every row under it: the pane's.
     await tickAt(last - 6)
-    if (below > 0) await tickAt(CONTENT_ROWS - 1)
+    for (let row = last + 1; row < CONTENT_ROWS; row += 1) await tickAt(row)
     expect(kit.paneScrolls()).toBe(1 + below)
     expect(await logRange(ui)).toBe('1–6/12')
     // Its first and last body rows: the log's, one line each.
@@ -73,14 +77,14 @@ for (const [surface, below, offset] of [['terminal', 0, 0], ['terminal', 0, 5], 
 
 test('T8c a log that fits its viewport leaves the wheel to the pane', async ($, on) => {
   const { kit, ui, tickAt } = await setUp($, on, 3)
-  await tickAt(CONTENT_ROWS - 1)
+  await tickAt(LAST_BODY_ROW)
   expect(kit.paneScrolls()).toBe(1)
   await ui.unmount()
 })
 
 test('T8c a new shift redraws the log at its top, even when the log is full', async ($, on) => {
   const { ui, tickAt } = await setUp($, on, 12)
-  await tickAt(CONTENT_ROWS - 1) // scrolled one line down
+  await tickAt(LAST_BODY_ROW) // scrolled one line down
   expect(await logRange(ui)).toBe('2–7/12')
   await agentSteps($, 12, 1) // the log stays at 12: its length doesn't change
   expect(await logRange(ui)).toBe('1–6/12')
@@ -100,7 +104,7 @@ test('T8c an empty log says so, with no viewport', async ($, on) => {
 // 5 rows down and the log scrolled a little, each tick goes where it points.
 test('T18 the pane 5 rows down: ticks at the log go to the log, and just above it to the pane, either way', async ($, on) => {
   const { kit, ui, tickBy } = await setUp($, on, 12, 'terminal', 5)
-  const last = CONTENT_ROWS - 1 // the log's last body row in the tree
+  const last = LAST_BODY_ROW
   await tickBy(last - 2, 2) // the log, two lines down
   expect(await logRange(ui)).toBe('3–8/12')
   await tickBy(last, 1) //    its last body row, down: the log's

@@ -1,6 +1,6 @@
 import type { ClientModule } from 'claude-code'
 
-import { rowText } from './viewport-layout'
+import { frameFoot, framed, rowText } from './viewport-layout'
 import { clampColumn, dragTarget, keyToIntent, titleBar } from './viewport-model'
 import type { DragStart, ViewportProps } from './viewport-model'
 
@@ -10,7 +10,8 @@ import type { DragStart, ViewportProps } from './viewport-model'
 //   1. builds the title row (and the click ranges of its controls) from props
 //   2. (re)binds the key and pointer listeners so they see this draw's props
 //   3. draws the title plus the visible slice of rows, gutter and styles
-//      as laid out (viewport-layout.ts)
+//      as laid out (viewport-layout.ts), each behind the frame's rule, and
+//      the frame's foot under them (viewport-layout.ts#framed: T21)
 // It keeps no scroll or pan state of its own: every change is posted to the
 // hooks (register.tsx, the `ui.message` hook), which update the `viewports`
 // atom and redraw this instance with its next slice. See viewport-model.ts.
@@ -54,19 +55,24 @@ const Viewport: ClientModule<ViewportProps, DragStart | null> = (props, surface)
     if (event.type === 'up' && start) surface.setState(null) //                  4
   })
 
-  // The rows arrive laid out to the pane's width (viewport-layout.ts), with
+  // The rows arrive laid out to the framed width (viewport-layout.ts), with
   // the gutter's line numbers and each row's style. Each is still cut to
   // this region's own width, in case it is narrower, so one row never wraps
   // into two, which would throw off the hooks' row math (isOverViewport).
+  // Collapsed, only the title row: no rows, no foot (the hooks size the
+  // Client to match: register.tsx#drawViewport).
   const body = props.collapsed
     ? []
-    : props.rows.map(row =>
-        Text({
-          bold: row.style === 'heading',
-          dimColor: row.style === 'dim',
-          children: rowText(row, props.gutterWidth).slice(0, width),
-        }),
-      )
+    : [
+        ...props.rows.map(row =>
+          Text({
+            bold: row.style === 'heading',
+            dimColor: row.style === 'dim',
+            children: framed(rowText(row, props.gutterWidth)).slice(0, width),
+          }),
+        ),
+        Text({ dimColor: true, children: frameFoot(width) }),
+      ]
 
   return Box({
     flexDirection: 'column',
