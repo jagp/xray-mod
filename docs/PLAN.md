@@ -1067,16 +1067,20 @@ T35. Questions 3, 4, 5 ("obviated") and 9–13 ("no change", "not an issue",
   claude-tui-dashboard v1.1.0 (blob hashes equal), marked in `WET.md`;
   `hooks/claudectl-install.ts` checks at each interactive session.start
   (Windows, `jumpTarget: claudectl`): it runs the register script only when
-  `reg` proves there is no `HKCR\claudectl` key (a control query must answer
+  `reg` proves there is no `HKCR\claudectl\shell\open\command` key (a control query must answer
   too, as `reg` exits 1 for access denied as for a missing key), never over a
   key, then looks again and says what it found; the script runs inside a
   wrapper that removes a statusline backup the run made; xray-mod never
   unregisters. Tests: claudectl-install.test.ts (fake host),
   claudectl.harness.test.ts (the session.start wiring). Not tested: the
-  copied scripts themselves, and `reg`/`powershell.exe` reached from an
-  installed plugin. Review round 1 NEEDS-WORK (the check failed open on a
+  copied scripts themselves; the wrapper's real behaviour (the suite checks
+  its text; it was run by hand against a stand-in script); `reg` and
+  `powershell.exe` reached from an installed plugin, and how the engine
+  passes the long `-Command` argument. Review round 1 NEEDS-WORK (the check failed open on a
   `reg` error; the script's statusline backup; owner check 19 would have
-  broken the dashboard; claimed success from the exit code), all fixed.
+  broken the dashboard; claimed success from the exit code), all fixed;
+  round 2 SHIP-WITH-FIXES (the backup guard untested; typographic quotes in
+  the path; two harness tests Windows-only; record gaps), all fixed.
   Live: OWNER-CHECKS #19.
 - [ ] **T36 · Release 1.1.0** with the interface-layer entry's switch to
   `git-subdir`, `path: plugins/xray-mod`, at the same time ("use

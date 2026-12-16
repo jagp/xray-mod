@@ -21,7 +21,7 @@ links don't work without a registered handler, and someone who installs
 xray-mod alone has none. The owner chose a copy for now (2026-12-16). The
 lasting fix is to move the handler into its own plugin, which xray-mod and
 claude-tui-dashboard would both list under `dependencies`. When that ships,
-delete this folder and `hooks/claudectl-install.ts`.
+delete this folder, `hooks/claudectl-install.ts` with its two tests (`claudectl-install.test.ts`, `claudectl.harness.test.ts`), the `ensureHandler` call in `hooks/register.tsx`'s session.start, and the README's "The claudectl:// handler" section.
 
 **How xray-mod uses it** (`hooks/claudectl-install.ts`):
 
