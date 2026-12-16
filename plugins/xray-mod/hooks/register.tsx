@@ -3,6 +3,7 @@ import type { EngineInterface, Hook, Register, SessionMessage, ToolInfo, UiOpenR
 
 import type { Row, Shift, Snapshot, TurnEntry } from '../types'
 import { classify, describe, EMPTY_LEDGER, toRow } from './attribution'
+import { ensureHandler } from './claudectl-install'
 import { buildTable, conversationLabel, mcpServerNames, rebaseTally } from './contributions'
 import { conversationDocument, keep, sinceSeq, textOf } from './conversation-content'
 import type { Spoken } from './conversation-content'
@@ -1149,8 +1150,20 @@ export const register: Register = (on, options) => {
       name: 'xray-mod-turns',
       description: 'The turn ledger: what each recent turn and step cost and added',
     })
+    const started = await next(e)
+    // claudectl:// links need a registered handler: register our temporary
+    // copy if none is there (claudectl-install.ts). Not awaited, so a slow
+    // reg or powershell never holds the session's start; a failure is logged.
+    void ensureHandler(
+      {
+        run: argv => $.process.run(argv),
+        exists: path => $.fs.exists(path),
+        log: (text, to) => $.ui.log(text, { to }),
+      },
+      { pluginRoot: $.plugin.root, jumpTarget },
+    ).catch(error => $.ui.log(`xray-mod: claudectl:// check failed: ${error}`, { to: 'debug' }))
 
-    return next(e)
+    return started
   })
 
   on('command.run', { command: 'xray-mod-viewport-demo' }, async $ => {
