@@ -89,10 +89,14 @@ test('no handler: our copy of the register script runs from the plugin folder, t
 })
 
 test('the wrapper runs the script as a literal path and removes only a backup it caused', () => {
-  const argv = registerArgv("C:\\Users\\o'neil\\cache\\xray-mod")
+  const argv = registerArgv("C:\\Users\\o'neil\u2019s\\cache\\xray-mod")
   expect(argv.slice(0, 6)).toEqual(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command'])
-  expect(argv[6]).toContain("& 'C:\\Users\\o''neil\\cache\\xray-mod\\claudectl\\claudectl-register.ps1'")
-  expect(argv[6]).toContain('if (-not $hadBackup -and (Test-Path $backup)) { Remove-Item -Force $backup }')
+  expect(argv[6]).toBe([
+    "$backup = Join-Path $env:USERPROFILE '.claude\\statusline.js.pre-claudectl.bak'",
+    '$hadBackup = Test-Path $backup',
+    "& 'C:\\Users\\o''neil\u2019\u2019s\\cache\\xray-mod\\claudectl\\claudectl-register.ps1'",
+    'if (-not $hadBackup -and (Test-Path $backup)) { Remove-Item -Force $backup }',
+  ].join('; '))
 })
 
 test('a run that leaves no handler is said in the transcript, whatever its exit code', async () => {

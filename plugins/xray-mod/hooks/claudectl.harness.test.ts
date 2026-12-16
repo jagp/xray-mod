@@ -32,17 +32,24 @@ const machine = (on: Parameters<TestBody>[1], protocol: string | undefined) => {
 
 const START = { cwd: 'C:\\work', surface: 'terminal', isInteractive: true } as const
 
+// The check runs only where the plugin's folder has a drive letter
+// (claudectl-install.ts#isWindowsPath), so the two tests that expect it to
+// ask the registry hold on Windows alone; elsewhere they expect nothing.
+// This file's own URL carries the same folder's drive letter, or none.
+const ON_WINDOWS = /^file:\/\/\/[A-Za-z]:/.test((import.meta as { url?: string }).url ?? '')
+
 test('T35 by default, a session start asks the registry, and leaves a registered handler alone', async ($, on) => {
   const asked = machine(on, REGISTERED)
   await $.session.start(START)
   await settle()
-  expect(asked).toEqual([['reg', 'query', PROTOCOL_KEY, '/ve']])
+  expect(asked).toEqual(ON_WINDOWS ? [['reg', 'query', PROTOCOL_KEY, '/ve']] : [])
 })
 
 test('T35 with no handler, it runs the register script from the plugin\'s own claudectl folder', async ($, on) => {
   const asked = machine(on, undefined)
   await $.session.start(START)
   await settle()
+  if (!ON_WINDOWS) return expect(asked).toEqual([])
   const powershell = asked.find(argv => argv[0] === 'powershell.exe') ?? []
   expect(powershell.at(-1)).toMatch(/& '[A-Za-z]:\\.*\\claudectl\\claudectl-register\.ps1'/)
 })

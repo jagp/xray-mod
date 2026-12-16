@@ -91,9 +91,13 @@ export const handlerState = async (host: Host): Promise<HandlerState> => {
 //   1. notes whether a backup was there before
 //   2. runs the script, unchanged
 //   3. removes the backup only if this run made it
+// A run killed between 2 and 3 (a session ending within a second of its
+// start) leaves the backup; the next run takes it for one that was there.
 export const registerArgv = (pluginRoot: string): string[] => {
   const script = `${pluginRoot.replace(/[\\/]+$/, '')}\\claudectl\\claudectl-register.ps1`
-  const quoted = `'${script.replace(/'/g, "''")}'` // a PowerShell literal string
+  // A PowerShell literal string: every quote PowerShell ends one at
+  // (' and the typographic ‘ ’ ‚ ‛) is doubled
+  const quoted = `'${script.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'`
   const wrapper = [
     "$backup = Join-Path $env:USERPROFILE '.claude\\statusline.js.pre-claudectl.bak'",
     '$hadBackup = Test-Path $backup', //                                               1
