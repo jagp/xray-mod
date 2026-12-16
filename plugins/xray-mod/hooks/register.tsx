@@ -1160,7 +1160,7 @@ export const register: Register = (on, options) => {
         exists: path => $.fs.exists(path),
         log: (text, to) => $.ui.log(text, { to }),
       },
-      { pluginRoot: $.plugin.root, jumpTarget },
+      { pluginRoot: $.plugin.root, jumpTarget, isInteractive: e.isInteractive },
     ).catch(error => $.ui.log(`xray-mod: claudectl:// check failed: ${error}`, { to: 'debug' }))
 
     return started
