@@ -57,7 +57,30 @@ Set in `/config` (or `/plugin`, under xray-mod's options):
 
 | Setting | Values | Default | What it does |
 |---|---|---|---|
-| Jump target | `os`, `claudectl`, `vscode` | `claudectl` | Where a file link opens: `os` a `file:///` link, `claudectl` Explorer with the file selected (needs the claude-tui-dashboard's handler, Windows); `vscode` links as `os` for now |
+| Jump target | `os`, `claudectl`, `vscode` | `claudectl` | Where a file link opens: `os` a `file:///` link, `claudectl` Explorer with the file selected (Windows; see [The claudectl:// handler](#the-claudectl-handler)); `vscode` links as `os` for now |
+
+## The claudectl:// handler
+
+With `jumpTarget: claudectl` (the default) on Windows, a source link opens
+Explorer through a `claudectl://` handler. claude-tui-dashboard registers that
+handler, and xray-mod now ships a copy of it, so the links work without the
+dashboard. The copy is temporary (`claudectl/WET.md`).
+
+- **When xray-mod registers it:** at the start of an interactive session, and
+  only when the registry shows no `claudectl://` handler at all. A handler
+  already there, the dashboard's or anyone's, is left alone. A line in the
+  transcript says when xray-mod registered one.
+- **What registering writes:** the `HKCU\Software\Classes\claudectl` key; the
+  files `claudectl-handler.ps1`, `claudectl.vbs` and `claudectl-unregister.ps1`
+  in `~/.claude`; and an entry in Settings > Apps, named "Claude Control
+  Protocol (claudectl)", whose publisher reads "claude-tui-dashboard
+  (local)", because the files are the dashboard's.
+- **Removing it:** uninstalling xray-mod leaves the handler in place. Settings
+  > Apps > "Claude Control Protocol (claudectl)" > Uninstall removes it, and
+  with it the dashboard's links if the dashboard is installed: that uninstall
+  is the dashboard's own, and restores the statusline it saved when it was
+  activated. xray-mod registers the handler again at the next session unless
+  `jumpTarget` is set to `os`.
 
 ## Status
 

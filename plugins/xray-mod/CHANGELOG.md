@@ -31,6 +31,13 @@ a ref bump alone installs the repository root, which has no plugin.json.
 
 ### Added
 
+- A `claudectl://` handler of its own, for `jumpTarget: claudectl` on
+  Windows: at each session start, if no handler is registered, xray-mod
+  registers its copy of claude-tui-dashboard's (v1.1.0). One already
+  registered, by the dashboard or anyone, is left alone, and xray-mod never
+  unregisters it. Not in `-p` or SDK runs. What it writes, and how to remove
+  it: the README's "The claudectl:// handler". The copy is temporary, until
+  the handler is its own plugin (`claudectl/WET.md`).
 - Conversation rows (prompts, the model's text, hook context, notices) open
   the texts they count.
 - A popped-out view that would open behind the pane shows in the pane

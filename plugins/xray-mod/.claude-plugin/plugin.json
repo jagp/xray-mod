@@ -9,7 +9,7 @@
     "jumpTarget": {
       "type": "string",
       "title": "Jump target",
-      "description": "Where a source link opens a file. os: a file:/// link the operating system opens (VS Code's terminal turns a file:/// click into Quick Open instead). claudectl: Explorer with the file selected, through the claude-tui-dashboard's claudectl:// handler (Windows, with that plugin's handler registered). vscode: not built yet, links as os does.",
+      "description": "Where a source link opens a file. os: a file:/// link the operating system opens (VS Code's terminal turns a file:/// click into Quick Open instead). claudectl: Explorer with the file selected, through the claudectl:// handler (Windows; xray-mod registers its own copy of claude-tui-dashboard's handler when none is registered). vscode: not built yet, links as os does.",
       "options": ["os", "claudectl", "vscode"],
       "default": "claudectl"
     }

@@ -90,9 +90,10 @@ export const pathTail = (path: string, segments = 2): string => {
 // Where a jump-to-definition link sends a local file (the jumpTarget
 // setting, plugin.json userConfig):
 //   - os: a file:/// URL, which the terminal hands the OS to open
-//   - claudectl: the claude-tui-dashboard's address, which that plugin's
-//     registered handler opens as Explorer with the file selected (Windows
-//     only: it needs that handler; elsewhere it links as os does)
+//   - claudectl: the claude-tui-dashboard's address, which its registered
+//     handler opens as Explorer with the file selected (Windows only; xray-mod
+//     registers its own copy when none is, claudectl-install.ts; elsewhere it
+//     links as os does)
 //   - vscode: declared, not built yet; it links as os does
 export type JumpTarget = 'os' | 'claudectl' | 'vscode'
 export const JUMP_TARGETS: readonly JumpTarget[] = ['os', 'claudectl', 'vscode']
