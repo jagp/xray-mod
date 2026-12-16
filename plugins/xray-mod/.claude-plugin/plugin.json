@@ -1,0 +1,17 @@
+{
+  "name": "xray-mod",
+  "version": "1.0.0",
+  "description": "Stare deeply into your contexts",
+  "author": { "name": "Jared Parmenter" },
+  "license": "CC0-1.0",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "jumpTarget": {
+      "type": "string",
+      "title": "Jump target",
+      "description": "Where a source link opens a file. os: a file:/// link the operating system opens (VS Code's terminal turns a file:/// click into Quick Open instead). claudectl: Explorer with the file selected, through the claude-tui-dashboard's claudectl:// handler (Windows, with that plugin's handler registered). vscode: not built yet, links as os does.",
+      "options": ["os", "claudectl", "vscode"],
+      "default": "claudectl"
+    }
+  }
+}

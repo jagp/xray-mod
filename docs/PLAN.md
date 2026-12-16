@@ -2,7 +2,7 @@
 
 Approved 2026-10-10. Renamed from context-lens to xray-mod the same day
 (the old name collided with larsderidder/context-lens in this exact niche).
-Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; T14 shipped (review 3: SHIP) and merged; T15 shipped (review 2: SHIP) and merged; T16 shipped (review 1: SHIP) and merged; T17 shipped (review 2: SHIP) and merged; the plan is done, a whole-repo review standing in for Checkpoint C; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md. The whole-repo review graded develop BLOCK at c411fe4; its fixes (T18) went BLOCK → NEEDS-WORK ×2 → SHIP at 9472a84 and merged to develop at 8f12e61 (2026-12-05). Develop stands at the stop line: ready to become a plugin in the marketplace; the version bump (0.9.x), release and marketplace registration are the owner's.
+Status: T0–T8, T8b, T8c done; Checkpoint B passed 2026-11-28; narrow-pane fixes done; T8b accepted 2026-12-01 ("looks good, finish feature and move on"); T9 accepted 2026-12-01 ("finish it"), not live-checked; T10 accepted 2026-12-04 ("continue on forward with the merge"), live checks pending; T11 shipped by the reviewer 2026-12-05 (review 3: SHIP) and merged; T12 shipped (review 2: SHIP) and merged; T13 shipped (review 2: SHIP) and merged; T14 shipped (review 3: SHIP) and merged; T15 shipped (review 2: SHIP) and merged; T16 shipped (review 1: SHIP) and merged; T17 shipped (review 2: SHIP) and merged; the plan is done, a whole-repo review standing in for Checkpoint C; Checkpoint C (human review) replaced by a whole-repo reviewer pass at the end, the human part in OWNER-CHECKS; 2026-12-05 the owner delegated acceptance to a reviewer agent ("iterate with it until it gives your code a ship grade", brief in docs/REVIEW-BRIEF.md) and asked for the plan run through to a marketplace-ready 0.9.x without stopping; owner checks collect in docs/OWNER-CHECKS.md, held questions in docs/QUESTIONS.md. The whole-repo review graded develop BLOCK at c411fe4; its fixes (T18) went BLOCK → NEEDS-WORK ×2 → SHIP at 9472a84 and merged to develop at 8f12e61 (2026-12-05). Develop stands at the stop line: ready to become a plugin in the marketplace; the version bump (0.9.x), release and marketplace registration are the owner's.  Released as 1.0.0 (2026-12-06). Phase 7, the owner's post-1.0 feedback (T19–T29), recorded 2026-12-15, SHIP at 82076bb. Phase 8 (T30–T34), the answers to the held questions, built; review round 2 SHIP-WITH-FIXES, its nits fixed.
 
 ## Overview
 
@@ -629,7 +629,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   - Each agent's conversation reads oldest first under its status, so a
     running agent's newest rows are at the section's foot, and past 40 rows
     the text slides as rows land; `label`, at the top, gives the live gist
-    (QUESTIONS #1: newest first instead?).
+    (reversed by T30).
   - The definition is read once per open; only a settings source looks a
     folder up.
   - No open-file link for the definition (the item viewport's link row):
@@ -715,13 +715,13 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   Secret scan (plugin-authoring's): no known key or token format in 730
   files; six `.trunk/` links not followed (untracked).
   Calls made for the owner:
-  - No LICENSE: which license is the owner's (QUESTIONS #2); validate warns
+  - No LICENSE: which license is the owner's (T31: CC0 1.0); validate warns
     the plugin directory requires one.
   - The version stays 0.1.0; "we'll mark it 0.9.x" is the owner's step
-    (QUESTIONS #4).
+    (released as 1.0.0).
   - Not registered in the owner's central marketplace (marketplace-register):
     the stop line was "ready to be added".
-  - `/xray-mod-viewport-demo` (the T1 spike) still registers (QUESTIONS #3).
+  - `/xray-mod-viewport-demo` (the T1 spike) still registers (kept: the owner called the question obviated).
   - The README gives no version number until the owner's release.
   The install works once develop holding marketplace.json is pushed (at
   T15's merge). Verified: both manifests by `claude plugin validate`; the
@@ -741,7 +741,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   Calls made for the owner:
   - One inversion for the measurement's length, not an animation: a
     flicker would need a timer redrawing the footer several times a second
-    (QUESTIONS #10).
+    (kept: owner, no change).
   - Module memory, not `$.state`: a reload starts the queue over and the
     count with it; an atom would survive a reload mid-count and leave the
     wave turned over. (A first try with an atom read 0 in the kit; review 1
@@ -787,7 +787,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     counts it there (review 1: long cut names took the table Client from
     54.5K to 84K of props; now held near the budget, by test).
   - A memory file's row reveals its path tail (its label), not the whole
-    path (QUESTIONS #11).
+    path (kept: owner, no change).
   Tested: unit (hover, what reveals, where the box goes, a reveal's cost)
   and harness (a cut skill name revealed on a move, hidden on leaving;
   900 long cut names under 70K of props; each fails with its fix off).
@@ -844,7 +844,7 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
     count alongside (it sends no requests); a summary count with no
     baseline while a full one exists waits for that. Lost by diffing like
     against like: a count-mode switch no longer logs the gap between the
-    two counts (QUESTIONS #12).
+    two counts (kept: owner, no change).
   - N1 (re-review): a compaction result is skipped only when `done.skip`
     has a value, not when the key is merely present.
   - F4: `wheelScrollsViewport` takes the pane's viewports as a list, tests
@@ -872,6 +872,190 @@ Owner's live review, 2026-11-27 (partial; terminal, narrow pane ~35 cols):
   list above plus two nits (a call answered across a compaction shows no
   `×N`; a rejected summary count alongside a seeding full one fails that
   count). `Contribution.agentId` is carried and never read.
+
+### Phase 7: Post-1.0 feedback (owner, 2026-12-15)
+Owner's live-use notes on 1.0.0, one task each. Screenshots are in
+`docs/feedback/2026-12-15/` (`1.png`–`6.png`, cited as S1–S6). Built
+2026-12-15 on feature/post-1.0-feedback, each reviewed by the standing
+reviewer (docs/REVIEW-BRIEF.md); the grades are under Review below.
+
+Questions (answered in the session that recorded them):
+- [x] **Q1 · Static vs active, simply.** Static = what the harness sends
+  on *every* request whether used or not (skill listings, tool and MCP
+  schemas, memory files, agent listings, system prompt): fixed rent.
+  Active = what an item has actually *added to the conversation* since
+  xray-mod loaded (a tool's inputs and results, a skill's loaded body, an
+  agent's hand-back): what you spent by using it. A row can have both: an
+  MCP server's schemas are static, its call results active.
+- [x] **Q2 · Why "≈ est. / ≈ char÷4".** Column badges (until T19
+  removed them, `hooks/display.ts#columnBadges`): static reads "≈ est." in estimate
+  mode, "exact" in exact mode (the engine counted it). Active is always an
+  estimate: no per-item count exists for a tool's output or a skill's body,
+  so it is characters ÷ 4 (about four characters a token), scaled down to
+  fit the Messages total. See T19 (count-mode removal).
+
+Tasks:
+- [x] **T19 · Remove the estimate / exact count modes.** Owner: "no reason
+  to have estimated at all anymore." Drop the count-mode button, the
+  `/xray-mod-count` command, `countMode` setting and column badges;
+  decide what the active column's label says once "char÷4" goes (it is
+  still an estimate). Touches F3 baselines.
+  Done: every settled count (open, turn end, compaction,
+  /xray-mod-attribution) is `full` (`register.tsx#SETTLED_DETAIL`);
+  mid-turn counts stay `summary`, so `settleCount` and the baselines
+  stand. Gone: the `countMode` setting, `/xray-mod-count`, the pane's
+  count button, `display.ts#columnBadges` and the badge line
+  (`table-view.ts#headerLine` is one line); the sum line says
+  "active ≈ chars÷4".
+  Review rounds 2–3: a mid-turn summary count keeps the last full
+  count's breakdown whole, Messages alone live (`register.tsx#measure`,
+  `Snapshot.itemsDetail`), while no static category moves against its
+  baseline; once one does (a ToolSearch's schemas) it shows its own,
+  and the sum line says "static ≈ est. until the turn's full count"
+  (`table-view.ts#isStaticEstimate`). So mid-turn growth lands on its own
+  row, not on System prompt & tools.
+- [x] **T20 · Peer into conversation items.** Extend the memory files'
+  expand-and-inspect viewport to every low-level item under Conversation
+  (prompt, assistant, hook context, notices, etc.).
+  Done: classify() already files each row's text under its
+  Conversation item, so the append hook keeps that row's text there too
+  (`register.tsx#keepSpoken`, `conversation-content.ts`): the newest 20
+  per item, 8,000 characters each, module memory (a reload empties it;
+  the document says so), a compaction keeping what came after it as the
+  tally is rebased. The rows read back can't do this: they carry no door.
+  Only Conversation: Engine injections (attachments) stay unopenable.
+- [x] **T21 · Delineate the verbatim panel.** Draw a frame or rule
+  around an expanded item's verbatim text so it is visibly separate from
+  the table rows above and below (S1).
+  Done (with T28): each viewport body row sits behind a "│ " rule with a
+  "└──" foot under it (`viewport-layout.ts#framed`, `frameFoot`); text is
+  laid out to `framedWidth`. Client height + 1, `shiftRowsBelow` 1 / 2.
+- [x] **T22 · Remove the `[+]` / `[-]` expander.** It duplicates the
+  row's arrow (S2).
+  Done: `viewport-model.ts#titleBar` has `[open] [copy]` only; the ▾/▸
+  marker toggles. The fallback keeps its collapse Button (its title isn't
+  pressable).
+- [x] **T23 · Delineate the opened-file view.** In the popped-out file /
+  memory view it is unclear where the mod's chrome ends and the file
+  begins; reuse T21's framing (S3).
+  Done: the pop-out's rows are framed as a viewport's (no indent), with
+  the foot under them.
+- [x] **T24 · Move `[copy]` and `[open]` onto the title line** of that
+  view (S3).
+  Done, read as: the pop-out (S3) has close and copy, not open; both now
+  sit on a title line beside the document's title.
+- [x] **T25 · Mark what can expand.** Agent and built-in tool children
+  expand but draw exactly like rows that can't (engine injections). Give
+  expandable rows a cue.
+  Done: an item a press opens is drawn "  ▸ " / "  ▾ " at full
+  brightness (`ViewRow.opens`, `table-view.ts#formatParts`); the rest stay
+  dim behind "·". A past window's rows open nothing, so they stay plain.
+- [x] **T26 · `[open]` does nothing on some viewports.** Seen on
+  "transcript · newest 60 rows" (S4). Find which documents have no file
+  behind them; fix or hide the button there.
+  Found: not a dead button. The click in the main pane's viewport gives
+  the person that pane, so `$.ui.open`'s `focus` is refused and the
+  pop-out opens as a tab behind (S4 shows the tab). No call raises a pane;
+  mitigated: when `$.ui.panes()` reports it not shown, a toast says
+  'Opened in the "<title>" tab, behind this one'. Live check owed.
+- [x] **T27 · Show list order / freshness.** A child list gives no hint
+  which end is newer. Owner's idea: newest lines brightest/boldest,
+  fading (still readable) with age; or another cue.
+  Done, with words rather than shading (they read on every surface): a
+  list document's title says its order when it has more than one entry
+  (`viewport-layout.ts#newestFirst` / `oldestFirst`: shifts, tool calls,
+  agents, skill runs, the transcript, a Conversation item), and the Turns
+  tab heads two or more turns with "newest turn first". The table's items
+  are ordered by size, not time; unchanged.
+- [x] **T28 · Indent expanded descendants.** An expanded row's output
+  starts flush with the parent row; indent it slightly (S5: step `0` and
+  "step 0 · what it added").
+  Done: the viewport sits `INDENT` (2) columns in under the row it opens
+  from (a Box `marginLeft`, fallback too).
+- [x] **T29 · Explain an unrun skill's static tokens.** An unrun skill
+  shows "No run by the Skill tool in this transcript.", which doesn't say
+  what its static number (e.g. 322, S6) is. Owner's assumption: the
+  listing text (name + trigger description) the harness sends each
+  request; verify, then show that listing text instead.
+  Verified: `ContextSkill.tokens` is "the listing's estimated tokens".
+  The listing is a reminder, which the rows form doesn't carry (S6); the
+  Messages API form does ("reminders as text blocks"), so the skill's
+  viewport reads it there (`register.tsx#readSkill`,
+  `skill-content.ts#apiUserTexts`) and an unrun skill says its static
+  tokens are that line. Review round 2: the primary source is now each
+  `skill_listing` attachment row as `session.append` hands it over (the
+  last 8, module memory); the API form is read only for a listing from
+  before the module loaded (it leaves out reminders promoted to system
+  turns). Live check owed: OWNER-CHECKS #16.
+
+Review (standing reviewer, docs/REVIEW-BRIEF.md):
+- Batch 1 (T21–T24, T26, T28): BLOCK at 5d55f32 (two tests that proved
+  less than they said), SHIP at e2b9326 after 43c66e3.
+- Batch 2 (T19, T20, T25, T27, T29): NEEDS-WORK at e2b9326 (mid-turn
+  static estimates unmarked) and at 198ad77 (kept lists filed mid-turn
+  growth under System prompt & tools); SHIP-WITH-FIXES at 31bc9b9. Its two
+  minors fixed after: a category first listed mid-turn counts as moved,
+  and the header reads the table's total while the breakdown is kept.
+  SHIP at 82076bb (round 5), the whole branch.
+- Phase 8 (T30–T34): NEEDS-WORK at fd90d87 (T32's page opened mid-scroll
+  and outlived the pane; T33's note cut mid-word), SHIP-WITH-FIXES at
+  c3a054a; its nits (PLAN texts, a logged back-scroll refusal, comments,
+  an empty row counted) fixed after. Nits left: the `!past` and
+  listing `!e.agentId` guards, the pop-out foot's wrap props and the kept
+  header's scaled percent are untested.
+
+### Phase 8: Answers to the held questions (owner, 2026-12-15)
+
+The owner answered docs/QUESTIONS.md in place; the answered rows were then
+removed ("don't preserve a record of the answered questions"). The tasks
+they set, in the owner's words:
+
+- [x] **T30 · Agent rows newest first** (was question 1). "no reverse it
+  so most recent at the top": each agent's own conversation rows in an
+  agent viewport run newest first.
+  Done: `agent-content.ts#agentDocument` reverses each agent's rows (each
+  row's own sections keep their order); the title says "newest first"
+  once there are two agents or two drawn entries (a call and the row
+  carrying its result are one).
+- [x] **T31 · License** (was question 2). "use creative commons": CC0 1.0,
+  the Creative Commons text the interface-layer marketplace carries; a
+  LICENSE file and `"license": "CC0-1.0"` in plugin.json.
+  Done: validate's license warning is gone.
+- [x] **T32 · In-pane document with a back control** (was question 14).
+  "yes try the back control": when the pop-out can't come to the front,
+  show the document inside the Context pane with a back control, in place
+  of T26's toast.
+  Done: a pop-out that `$.ui.panes()` reports not shown is closed again
+  and its document drawn as a page in place of the tabs (`register.tsx#
+  popOut`, `documentPage`, shared with the pop-out), title line `back` and
+  `copy`; the wheel scrolls the pane; the pane opened again (pill, /xrm)
+  drops a page left up. The demo pane keeps the toast. Untested, live
+  only (the kit answers no $.ui.scroll a plugin makes inside its own
+  press): the window moving to the page's top, and back scrolling to the
+  viewport (a refusal is logged). Live check: OWNER-CHECKS #15.
+- [x] **T33 · Say the order of a group's items** (was question 15). "yes I
+  meant items which have a parent or ancestor": the Window table's items
+  under a group run largest first; say so on screen.
+  Done, the remedy chosen in the run (the owner named the list, not the
+  cue): an open group with two or more items reads "Skills · largest
+  first" (`table-view.ts#visibleRows` marks it, `formatParts` draws it);
+  where the whole note doesn't fit the name column it is left out. Brightness was not used: since T25 it means "opens".
+- [x] **T34 · Ship only the plugin** (was question 6). "No, prune this -
+  follow the methodology we use in the other interface-layer plugins": the
+  plugin moves to `plugins/xray-mod/` (as claude-tui-dashboard does),
+  installed by a `git-subdir` source, so docs/ stays out of an install.
+  Done: `git mv` of the manifest, icon, hooks/, types/, tsconfig, LICENSE,
+  README and CHANGELOG into `plugins/xray-mod/`; the repo's marketplace
+  lists `./plugins/xray-mod`; a root README points there. Checks now run
+  on `plugins/xray-mod` (docs/REVIEW-BRIEF.md). Owed at the next release,
+  in interface-layer (another repo's main, the owner's yes): its entry
+  becomes `git-subdir` with `path: plugins/xray-mod`.
+
+Held: question 7 ("this should be only the main branch") and question 8
+(a protocol handler of xray-mod's own, or a shared one by a dependency)
+need the owner; see docs/QUESTIONS.md. Questions 3, 4, 5 ("obviated") and
+9–13 ("no change", "not an issue", "leave as is") need no work; the
+viewport demo command still ships.
 
 ## Risks and mitigations
 
