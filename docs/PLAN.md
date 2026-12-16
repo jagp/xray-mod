@@ -1058,7 +1058,7 @@ T35. Questions 3, 4, 5 ("obviated") and 9–13 ("no change", "not an issue",
 
 ### Phase 9: A handler of its own, and 1.1.0 (owner, 2026-12-16)
 
-- [ ] **T35 · Ship a copy of the claudectl:// handler** (was question 8).
+- [x] **T35 · Ship a copy of the claudectl:// handler** (was question 8).
   "for now, ship another copy of the protocol handler, and write in a
   careful check to make sure one isn't already present on new activations
   or installs or upgrades. copy it verbatim from the dashboard-tui repo and
@@ -1081,6 +1081,7 @@ T35. Questions 3, 4, 5 ("obviated") and 9–13 ("no change", "not an issue",
   broken the dashboard; claimed success from the exit code), all fixed;
   round 2 SHIP-WITH-FIXES (the backup guard untested; typographic quotes in
   the path; two harness tests Windows-only; record gaps), all fixed.
+  Round 3 SHIP at 2979a54 (2026-12-16).
   Live: OWNER-CHECKS #19.
 - [ ] **T36 · Release 1.1.0** with the interface-layer entry's switch to
   `git-subdir`, `path: plugins/xray-mod`, at the same time ("use
