@@ -25,15 +25,21 @@ delete this folder and `hooks/claudectl-install.ts`.
 
 **How xray-mod uses it** (`hooks/claudectl-install.ts`):
 
-- At each session start (the only event that install, enable, reload and
-  update all raise), and only on Windows with `jumpTarget: claudectl`, it
-  checks `HKCU\Software\Classes\claudectl\shell\open\command`.
+- At each interactive session start (the only event that install, enable,
+  reload and update all raise), and only on Windows with
+  `jumpTarget: claudectl`, it checks `HKCR\claudectl\shell\open\command`.
 - If the key names a `.vbs` that exists, a handler is already in place (the
   dashboard's, or one an earlier session registered), and it is left alone.
 - If the key exists but its launcher doesn't, it is left alone, with a line
   in the debug log.
-- Only when there is no key does it run `claudectl-register.ps1` from this
-  folder.
+- If `reg` can't read the registry at all, it does nothing.
+- Only when there is no key, and `reg` works, does it run
+  `claudectl-register.ps1` from this folder, inside a wrapper that removes
+  the `statusline.js.pre-claudectl.bak` backup if the run made it. The script
+  makes that backup for the dashboard, which replaces the statusline; xray-mod
+  doesn't, so a backup it caused would later overwrite a newer statusline.
+- Afterwards it looks again, and says in the transcript whether a handler is
+  there.
 - `claudectl-unregister.ps1` is never run by xray-mod. That script restores
   `statusline.js` from its backup and deletes the dashboard's files, which
   would break a live dashboard. It ships only because the register script
