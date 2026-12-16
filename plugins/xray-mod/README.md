@@ -57,7 +57,7 @@ Set in `/config` (or `/plugin`, under xray-mod's options):
 
 | Setting | Values | Default | What it does |
 |---|---|---|---|
-| Jump target | `os`, `claudectl`, `vscode` | `claudectl` | Where a file link opens: `os` a `file:///` link, `claudectl` Explorer with the file selected (needs the claude-tui-dashboard's handler, Windows); `vscode` links as `os` for now |
+| Jump target | `os`, `claudectl`, `vscode` | `claudectl` | Where a file link opens: `os` a `file:///` link, `claudectl` Explorer with the file selected (Windows; xray-mod registers a copy of claude-tui-dashboard's `claudectl://` handler if none is registered, and leaves one already there alone); `vscode` links as `os` for now |
 
 ## Status
 
