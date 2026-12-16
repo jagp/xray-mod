@@ -1051,11 +1051,27 @@ they set, in the owner's words:
   in interface-layer (another repo's main, the owner's yes): its entry
   becomes `git-subdir` with `path: plugins/xray-mod`.
 
-Held: question 7 ("this should be only the main branch") and question 8
-(a protocol handler of xray-mod's own, or a shared one by a dependency)
-need the owner; see docs/QUESTIONS.md. Questions 3, 4, 5 ("obviated") and
-9–13 ("no change", "not an issue", "leave as is") need no work; the
-viewport demo command still ships.
+Question 7 answered 2026-12-16 ("yes, i want main as the default"): main
+is jagp/xray-mod's GitHub default branch. Question 8 answered 2026-12-16:
+T35. Questions 3, 4, 5 ("obviated") and 9–13 ("no change", "not an issue",
+"leave as is") need no work; the viewport demo command still ships.
+
+### Phase 9: A handler of its own, and 1.1.0 (owner, 2026-12-16)
+
+- [ ] **T35 · Ship a copy of the claudectl:// handler** (was question 8).
+  "for now, ship another copy of the protocol handler, and write in a
+  careful check to make sure one isn't already present on new activations
+  or installs or upgrades. copy it verbatim from the dashboard-tui repo and
+  mark it as a temporary wet (as opposed to DRY) solution". Built:
+  `plugins/xray-mod/claudectl/`, the four claudectl-* files of
+  claude-tui-dashboard v1.1.0 (blob hashes equal), marked in `WET.md`;
+  `hooks/claudectl-install.ts` checks at each session.start (Windows,
+  `jumpTarget: claudectl`) and registers only when no key is there, never
+  over one, and never unregisters. Tests: claudectl-install.test.ts with a
+  fake host. Live: OWNER-CHECKS #19.
+- [ ] **T36 · Release 1.1.0** with the interface-layer entry's switch to
+  `git-subdir`, `path: plugins/xray-mod`, at the same time ("use
+  finish-release to v1.1.0 at the same time the git-subdir change is made").
 
 ## Risks and mitigations
 
