@@ -1,0 +1,40 @@
+# Temporary WET copy: the claudectl:// handler
+
+**WET, not DRY, on purpose, and temporary.** The four other files in this
+folder are copied byte for byte from claude-tui-dashboard. Don't edit them
+here: a fix goes into claude-tui-dashboard, and this folder is then copied
+again from its release.
+
+| File | Source |
+|---|---|
+| `claudectl-handler.ps1` | `plugins/claude-tui-dashboard/statusline/claudectl-handler.ps1` |
+| `claudectl-register.ps1` | `plugins/claude-tui-dashboard/statusline/claudectl-register.ps1` |
+| `claudectl-unregister.ps1` | `plugins/claude-tui-dashboard/statusline/claudectl-unregister.ps1` |
+| `claudectl.vbs` | `plugins/claude-tui-dashboard/statusline/claudectl.vbs` |
+
+Source: jagp/claude-tui-dashboard, tag `v1.1.0` (commit `5709118`), copied
+2026-12-16. Each file's git blob hash matched its source's at the copy
+(`git hash-object <file>` against `git rev-parse v1.1.0:<path>`).
+
+**Why there's a copy.** xray-mod's default `jumpTarget` is `claudectl`. Its
+links don't work without a registered handler, and someone who installs
+xray-mod alone has none. The owner chose a copy for now (2026-12-16). The
+lasting fix is to move the handler into its own plugin, which xray-mod and
+claude-tui-dashboard would both list under `dependencies`. When that ships,
+delete this folder and `hooks/claudectl-install.ts`.
+
+**How xray-mod uses it** (`hooks/claudectl-install.ts`):
+
+- At each session start (the only event that install, enable, reload and
+  update all raise), and only on Windows with `jumpTarget: claudectl`, it
+  checks `HKCU\Software\Classes\claudectl\shell\open\command`.
+- If the key names a `.vbs` that exists, a handler is already in place (the
+  dashboard's, or one an earlier session registered), and it is left alone.
+- If the key exists but its launcher doesn't, it is left alone, with a line
+  in the debug log.
+- Only when there is no key does it run `claudectl-register.ps1` from this
+  folder.
+- `claudectl-unregister.ps1` is never run by xray-mod. That script restores
+  `statusline.js` from its backup and deletes the dashboard's files, which
+  would break a live dashboard. It ships only because the register script
+  copies it next to the handler, where Settings > Apps uninstall runs it.
