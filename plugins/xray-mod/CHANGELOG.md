@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 — 2026-12-16
 
-Release note: the interface-layer marketplace entry must change with this
-release, from `source: url` to `git-subdir` with `path: plugins/xray-mod`;
-a ref bump alone installs the repository root, which has no plugin.json.
+Major because a setting is gone (count mode, below). The plugin now lives in
+`plugins/xray-mod/` of its repository, so the interface-layer marketplace
+installs it from a `git-subdir` source with `path: plugins/xray-mod`.
 
 ### Removed (breaking)
 
