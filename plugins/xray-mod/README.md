@@ -84,7 +84,7 @@ dashboard. The copy is temporary (`claudectl/WET.md`).
 
 ## Status
 
-Released at 1.0; post-1.0 changes are under Unreleased in CHANGELOG.md. The static column is counted
+Released at 2.0.0; each release is in CHANGELOG.md. The static column is counted
 exactly (the token-count API, one request per tool schema and memory file, on
 open and at each turn's end; mid-turn it keeps the last exact count until a
 static row moves, such as a tool search loading schemas, and the sum line then
