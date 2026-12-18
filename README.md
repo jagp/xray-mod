@@ -18,3 +18,8 @@ Checks, from the repo root: `claude plugin test plugins/xray-mod`,
 `npx -y -p typescript@5.6.3 tsc --noEmit -p plugins/xray-mod`, and
 `claude plugin validate plugins/xray-mod` (`claude plugin validate .` for
 the marketplace).
+
+CI (`.github/workflows/ci.yml`) runs the tests and both validations on
+Windows and Linux for every push and pull request. It can't run tsc, because
+the typings it needs are written by the engine when it loads the mod, so run
+that one yourself.
