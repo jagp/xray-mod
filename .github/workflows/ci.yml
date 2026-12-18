@@ -1,0 +1,42 @@
+# Runs xray-mod's test suite and manifest checks on pushes and pull requests.
+#   1. claude plugin test     — every *.test.ts(x) under plugins/xray-mod
+#   2. claude plugin validate — the mod, and the repo's marketplace.json
+# Two runners: the claudectl:// harness tests assert registry calls only on
+# Windows, and assert that nothing is asked everywhere else.
+# The Claude Code CLI is pinned, so a new release can't change the test kit
+# under a passing commit; bump it on purpose. No secret is needed.
+# Not checked here: tsc. plugins/xray-mod/tsconfig.json extends typings the
+# engine writes when it loads the mod (.claude-plugin/types/, gitignored), and
+# CI never loads it. Run the pinned tsc locally, as the README says.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      DISABLE_AUTOUPDATER: "1"
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Claude Code (pinned)
+        run: npm install -g @anthropic-ai/claude-code@2.1.352
+      - name: Mod tests
+        run: claude plugin test plugins/xray-mod
+      - name: Validate the mod
+        run: claude plugin validate --strict plugins/xray-mod
+      - name: Validate the marketplace
+        run: claude plugin validate --strict .
