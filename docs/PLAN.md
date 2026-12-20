@@ -1056,7 +1056,7 @@ is jagp/xray-mod's GitHub default branch. Question 8 answered 2026-12-16:
 T35. Questions 3, 4, 5 ("obviated") and 9–13 ("no change", "not an issue",
 "leave as is") need no work; the viewport demo command still ships.
 
-### Phase 9: A handler of its own, and 1.1.0 (owner, 2026-12-16)
+### Phase 9: A handler of its own, and 2.0.0 (owner, 2026-12-16)
 
 - [x] **T35 · Ship a copy of the claudectl:// handler** (was question 8).
   "for now, ship another copy of the protocol handler, and write in a
@@ -1083,9 +1083,15 @@ T35. Questions 3, 4, 5 ("obviated") and 9–13 ("no change", "not an issue",
   the path; two harness tests Windows-only; record gaps), all fixed.
   Round 3 SHIP at 2979a54 (2026-12-16).
   Live: OWNER-CHECKS #19.
-- [ ] **T36 · Release 1.1.0** with the interface-layer entry's switch to
+- [x] **T36 · Release 2.0.0** with the interface-layer entry's switch to
   `git-subdir`, `path: plugins/xray-mod`, at the same time ("use
   finish-release to v1.1.0 at the same time the git-subdir change is made").
+  The owner chose 2.0.0 over 1.1.0, because dropping count mode is a breaking
+  change. They merged PR #2 on 2026-12-18. v2.0.0 is tagged at 31b70c9 and
+  published, with develop merged back. The catalog switch is
+  interface-layer PR #18, still open on 2026-12-20. CI
+  (`.github/workflows/ci.yml`) landed on develop after the release; the tests
+  and both validations run on Windows and Linux.
 
 ## Risks and mitigations
 
