@@ -12,6 +12,13 @@
       "description": "Where a source link opens a file. os: a file:/// link the operating system opens (VS Code's terminal turns a file:/// click into Quick Open instead). claudectl: Explorer with the file selected, through the claudectl:// handler (Windows; xray-mod registers its own copy of claude-tui-dashboard's handler when none is registered). vscode: not built yet, links as os does.",
       "options": ["os", "claudectl", "vscode"],
       "default": "claudectl"
+    },
+    "trim": {
+      "type": "string",
+      "title": "Trim context",
+      "description": "on: shorten what Claude Code sends before you type (the skill, agent and tool lists, MCP server instructions) and keep rarely used built-in tools behind ToolSearch. Everything stays reachable. off: xray-mod only watches. A change applies from the next session.",
+      "options": ["off", "on"],
+      "default": "off"
     }
   }
 }
