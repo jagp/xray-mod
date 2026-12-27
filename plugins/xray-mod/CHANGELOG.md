@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Trim context** (`trim`, off by default): shortens the skill, agent and
+  tool lists and MCP server instructions before they are first sent, and
+  keeps rarely used built-in tools behind ToolSearch. The README's
+  "Trimming" says what changes and what was measured.
+- A `find_skill` tool, present only while trimming, that looks up a skill a
+  very long list left out.
+
 ## 2.0.0 — 2026-12-16
 
 Major because a setting is gone (count mode, below). The plugin now lives in
