@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Paired task runs: the same coding task under several arms, billed cost and
+pass/fail for each.
+
+    run.py --data <SWE-bench_Pro-os checkout> --out <folder> --arms off,on --ids <file>
+
+One run:
+  1. copy the task's repository out of its Docker image into a folder of its
+     own, its git history dropped (the fix may be in it)
+  2. run `claude -p` there, on this machine: the image never sees a
+     credential. The project's own commands run inside the image, through
+     `in-env`
+  3. take the diff, apply it in a fresh container, run the task's tests
+A run already in results.jsonl is skipped, so a stopped batch resumes.
+
+Tasks from the reserved repositories are refused without --final: only the
+checking agent, once, runs those (README.md).
+"""
+import argparse, concurrent.futures as cf, json, os, random, shutil, subprocess, sys, threading, time
+from pathlib import Path
+
+TUNING = {'internetarchive/openlibrary', 'flipt-io/flipt', 'qutebrowser/qutebrowser', 'NodeBB/NodeBB', 'navidrome/navidrome'}
+PLUGIN = Path(__file__).resolve().parent.parent / 'plugins' / 'xray-mod'
+PROMPT = """Resolve the issue below in the repository in the current folder. Edit the source code; do not commit.
+
+The project's dependencies are installed in a container that has this folder mounted at /app. Run project commands (tests, builds) there with: in-env '<command>'. Tests that check your work are hidden from you.
+
+<issue>
+{issue}
+</issue>"""
+LOCK = threading.Lock()
+
+
+def sh(*args, timeout=600, **kw):
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, **kw)
+
+
+def arm_setup(arm, plugin):
+    """An arm's extra flags and environment. `clean-` arms load none of the
+    account's plugins; `-on` arms trim."""
+    env = dict(os.environ, IS_SANDBOX='1')
+    if arm.startswith('clean-'):
+        for key in ('CLAUDE_CODE_SYNC_PLUGINS', 'CLAUDE_CODE_SYNC_SKILLS'):
+            env.pop(key, None)
+        env['CLAUDE_CONFIG_DIR'] = str(Path.home() / '.cache' / 'xray-bench-clean')
+        os.makedirs(env['CLAUDE_CONFIG_DIR'], exist_ok=True)
+    trim = 'on' if arm.endswith('on') else 'off'
+    settings = {'pluginConfigs': {'xray-mod@inline': {'options': {'trim': trim}}}}
+    return ['--plugin-dir', str(plugin), '--settings', json.dumps(settings)], env
+
+
+def grade(task, image, patch, run_dir, evaluator):
+    """The task's own tests on the patch, in a fresh container."""
+    work = run_dir / 'grade'
+    work.mkdir(exist_ok=True)
+    files, _ = evaluator.assemble_workspace_files(task['instance_id'], 'run_scripts', patch, task)
+    for name, text in files.items():
+        (work / name).write_text(text)
+    sh('docker', 'run', '--rm', '--entrypoint', '/bin/bash', '-v', f'{work}:/workspace', image, '/workspace/entryscript.sh', timeout=3600)
+    try:
+        passed = {t['name'] for t in json.loads((work / 'output.json').read_text())['tests'] if t['status'] == 'PASSED'}
+    except (OSError, ValueError, KeyError):
+        return None
+    as_list = lambda v: v if isinstance(v, list) else eval(v)
+    return (set(as_list(task['FAIL_TO_PASS'])) | set(as_list(task['PASS_TO_PASS']))) <= passed
+
+
+def run_one(task, arm, args, evaluator, image):
+    run_dir = Path(args.out).resolve() / f"{task['instance_id'][:70]}--{arm}"
+    shutil.rmtree(run_dir, ignore_errors=True)
+    repo = run_dir / 'repo'
+    run_dir.mkdir(parents=True)
+    name = f'xb-{os.getpid()}-{random.randrange(10**9)}'
+    row = {'id': task['instance_id'], 'repo': task['repo'], 'arm': arm, 'model': args.model}
+    try:
+        sh('docker', 'create', '--name', name + '-src', image)  # 1
+        copied = sh('docker', 'cp', name + '-src:/app', str(repo))
+        sh('docker', 'rm', name + '-src')
+        if copied.returncode:
+            raise RuntimeError('copy: ' + copied.stderr[-300:])
+        shutil.rmtree(repo / '.git', ignore_errors=True)
+        git = lambda *a: sh('git', '-c', 'user.name=bench', '-c', 'user.email=bench@localhost', '-c', 'core.hooksPath=/dev/null', *a, cwd=repo)
+        git('init', '-q'), git('add', '-A'), git('commit', '-qm', 'base', '--no-verify')
+        started = sh('docker', 'run', '-d', '--name', name, '-v', f'{repo}:/app', '-w', '/app', '--entrypoint', 'sleep', image, 'infinity')
+        if started.returncode:
+            raise RuntimeError('container: ' + started.stderr[-300:])
+        bin_dir = run_dir / 'bin'
+        bin_dir.mkdir()
+        (bin_dir / 'in-env').write_text(f'#!/bin/bash\nexec docker exec -w /app {name} bash -lc "$*"\n')
+        (bin_dir / 'in-env').chmod(0o755)
+        flags, env = arm_setup(arm, args.plugin)
+        env['PATH'] = f"{bin_dir}:{env['PATH']}"
+        begun = time.time()
+        with open(run_dir / 'stream.jsonl', 'w') as out, open(run_dir / 'stderr.txt', 'w') as err:  # 2
+            subprocess.run(
+                ['claude', '-p', PROMPT.format(issue=task['problem_statement']), '--output-format', 'stream-json', '--verbose',
+                 '--model', args.model, '--max-budget-usd', str(args.cap), '--permission-mode', 'acceptEdits',
+                 '--allowedTools', 'Bash,Edit,Write,Read,Glob,Grep,Agent,Skill,ToolSearch,NotebookEdit',
+                 '--disallowedTools', 'WebSearch,WebFetch', *flags],
+                cwd=repo, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=args.timeout)
+        row['seconds'] = round(time.time() - begun)
+        events = [json.loads(line) for line in open(run_dir / 'stream.jsonl') if line.startswith('{')]
+        result = next(e for e in reversed(events) if e.get('type') == 'result')
+        first = next(e['message']['usage'] for e in events if e.get('type') == 'assistant')
+        row |= {'cost': result['total_cost_usd'], 'turns': result['num_turns'], 'end': result['subtype'], 'modelUsage': result.get('modelUsage'),
+                'first': first['input_tokens'] + first['cache_creation_input_tokens'] + first['cache_read_input_tokens']}
+        git('add', '-A')  # 3
+        patch = git('diff', '--cached', '--no-color', 'HEAD').stdout
+        (run_dir / 'patch.diff').write_text(patch)
+        row['patch_lines'] = patch.count('\n')
+        row['passed'] = grade(task, image, patch, run_dir, evaluator) if patch.strip() else False
+    except Exception as error:  # an infrastructure failure is a row of its own, never a failed task
+        row['error'] = f'{type(error).__name__}: {error}'[:400]
+    finally:
+        sh('docker', 'rm', '-f', name)
+        shutil.rmtree(repo, ignore_errors=True)
+    with LOCK, open(Path(args.out) / 'results.jsonl', 'a') as out:
+        out.write(json.dumps(row) + '\n')
+    print(arm, task['instance_id'][:48], {k: row.get(k) for k in ('passed', 'cost', 'turns', 'first', 'seconds', 'error')}, flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--data', required=True), p.add_argument('--out', required=True), p.add_argument('--ids', required=True)
+    p.add_argument('--arms', default='off,on'), p.add_argument('--model', default='claude-opus-5-6')
+    p.add_argument('--cap', type=float, default=10), p.add_argument('--timeout', type=int, default=3000)
+    p.add_argument('--jobs', type=int, default=2), p.add_argument('--plugin', default=str(PLUGIN)), p.add_argument('--final', action='store_true')
+    args = p.parse_args()
+    args.out = str(Path(args.out).resolve())
+    os.makedirs(args.out, exist_ok=True)
+    ids = [line.strip() for line in open(args.ids) if line.strip()]
+    os.chdir(args.data)
+    sys.path.insert(0, os.getcwd())
+    import swe_bench_pro_eval as evaluator
+    tasks = {t['instance_id']: t for t in map(json.loads, open('helper_code/sweap_eval_full_v2.jsonl'))}
+    chosen = [tasks[i] for i in ids]
+    reserved = [t['instance_id'] for t in chosen if t['repo'] not in TUNING]
+    if reserved and not args.final:
+        sys.exit(f'refused: {len(reserved)} task(s) from reserved repositories')
+    log = Path(args.out) / 'results.jsonl'
+    done = {(r['id'], r['arm']) for r in map(json.loads, open(log))} if log.exists() else set()
+
+    def pair(task):
+        arms = [a for a in args.arms.split(',') if (task['instance_id'], a) not in done]
+        random.shuffle(arms)  # neither arm always runs on the other's warm cache
+        if not arms:
+            return
+        image = evaluator.get_dockerhub_image_uri(task['instance_id'], 'jefzda', task['repo'])
+        pulled = sh('docker', 'pull', '-q', image, timeout=1800)
+        if pulled.returncode:
+            return print('pull failed', image, pulled.stderr[-200:], flush=True)
+        for arm in arms:
+            run_one(task, arm, args, evaluator, image)
+        sh('docker', 'rmi', image)
+
+    with cf.ThreadPoolExecutor(args.jobs) as pool:
+        list(pool.map(pair, chosen))
+
+
+if __name__ == '__main__':
+    main()
