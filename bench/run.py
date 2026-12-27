@@ -16,7 +16,7 @@ A run already in results.jsonl is skipped, so a stopped batch resumes.
 Tasks from the reserved repositories are refused without --final: only the
 checking agent, once, runs those (README.md).
 """
-import argparse, concurrent.futures as cf, json, os, random, shutil, subprocess, sys, threading, time
+import argparse, concurrent.futures as cf, json, os, random, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 TUNING = {'internetarchive/openlibrary', 'flipt-io/flipt', 'qutebrowser/qutebrowser', 'NodeBB/NodeBB', 'navidrome/navidrome'}
@@ -68,7 +68,10 @@ def grade(task, image, patch, run_dir, evaluator):
 def run_one(task, arm, args, evaluator, image):
     run_dir = Path(args.out).resolve() / f"{task['instance_id'][:70]}--{arm}"
     shutil.rmtree(run_dir, ignore_errors=True)
-    repo = run_dir / 'repo'
+    # The working copy sits alone under a random name, away from the task data,
+    # the results and the other arm, so no search of a parent folder meets one.
+    home = Path(tempfile.mkdtemp(prefix='work-'))
+    repo = home / 'project'
     run_dir.mkdir(parents=True)
     name = f'xb-{os.getpid()}-{random.randrange(10**9)}'
     row = {'id': task['instance_id'], 'repo': task['repo'], 'arm': arm, 'model': args.model}
@@ -84,7 +87,7 @@ def run_one(task, arm, args, evaluator, image):
         started = sh('docker', 'run', '-d', '--name', name, '-v', f'{repo}:/app', '-w', '/app', '--entrypoint', 'sleep', image, 'infinity')
         if started.returncode:
             raise RuntimeError('container: ' + started.stderr[-300:])
-        bin_dir = run_dir / 'bin'
+        bin_dir = home / 'bin'
         bin_dir.mkdir()
         (bin_dir / 'in-env').write_text(f'#!/bin/bash\nexec docker exec -w /app {name} bash -lc "$*"\n')
         (bin_dir / 'in-env').chmod(0o755)
@@ -113,7 +116,11 @@ def run_one(task, arm, args, evaluator, image):
         row['error'] = f'{type(error).__name__}: {error}'[:400]
     finally:
         sh('docker', 'rm', '-f', name)
-        shutil.rmtree(repo, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
+        # A run whose commands named the data or results folder is not counted.
+        stream = run_dir / 'stream.jsonl'
+        if stream.exists() and any(str(folder) in stream.read_text() for folder in (Path(args.data).resolve(), Path(args.out))):
+            row['error'] = 'saw the benchmark folders'
     with LOCK, open(Path(args.out) / 'results.jsonl', 'a') as out:
         out.write(json.dumps(row) + '\n')
     print(arm, task['instance_id'][:48], {k: row.get(k) for k in ('passed', 'cost', 'turns', 'first', 'seconds', 'error')}, flush=True)
@@ -126,7 +133,7 @@ def main():
     p.add_argument('--cap', type=float, default=10), p.add_argument('--timeout', type=int, default=3000)
     p.add_argument('--jobs', type=int, default=2), p.add_argument('--plugin', default=str(PLUGIN)), p.add_argument('--final', action='store_true')
     args = p.parse_args()
-    args.out = str(Path(args.out).resolve())
+    args.out, args.data = str(Path(args.out).resolve()), str(Path(args.data).resolve())
     os.makedirs(args.out, exist_ok=True)
     ids = [line.strip() for line in open(args.ids) if line.strip()]
     os.chdir(args.data)
