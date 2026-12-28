@@ -28,6 +28,7 @@ import { maxColumnOf, withinLinesBudget } from './lines-model'
 import type { LineSpec, LinesIntent } from './lines-model'
 import { captureWindow, recordWindow, scrubbed, scrubLabel, sealWindows, stepScrub, windowTable } from './window-history'
 import type { Intent, ViewportProps, ViewportState } from './viewport-model'
+import { findSkills, isDeferrable, serversNamed, serversOf, trimAgentListing, trimDeferredTools, trimInstructions, trimSkillListing } from './trim'
 
 export const PANE = 'xray-mod'
 const TITLE = 'Context'
@@ -1122,6 +1123,17 @@ const openPane = async ($: EngineInterface) => {
 
 // What both /xray-mod and /xrm do: open the pane (which starts a count).
 // The engine prefixes command output with the plugin name, so the text omits it.
+// --- Trimming (trim.ts), off unless the `trim` setting is on ----------------
+// Each MCP server's full instructions, cut in the prompt and still to be
+// handed over, by the server's name as its tools spell it. Module memory: a
+// reload mid-session drops them, and the cut text stands.
+let heldInstructions: Record<string, string> = {}
+
+// The tool that finds a skill a very long list left out, as the model names it.
+const FIND_SKILL = 'mcp__xray-mod__find_skill'
+
+const toolNames = async ($: EngineInterface): Promise<readonly string[]> => (await $.tool.list()).map(tool => tool.name)
+
 const openCommand = async ($: EngineInterface) => ({
   text: openedText(await openPane($), 'Opened; count running.'),
 })
@@ -1130,6 +1142,9 @@ export const register: Register = (on, options) => {
   // The jumpTarget setting (plugin.json userConfig). Changing it in /config
   // reloads this module, so reading it once here is enough.
   jumpTarget = toJumpTarget(options.jumpTarget)
+  // The trim setting: read here once too. Off, no trimming hook does anything
+  // but pass its event on, so xray-mod stays the observer it is by default.
+  const isTrimming = options.trim === 'on'
 
 
   on('session.start', async ($, e, next) => {
@@ -1150,6 +1165,15 @@ export const register: Register = (on, options) => {
       name: 'xray-mod-turns',
       description: 'The turn ledger: what each recent turn and step cost and added',
     })
+    // Trimming's lookup, itself behind ToolSearch (the engine's placement).
+    if (isTrimming) {
+      await $.tool.register({
+        name: 'find_skill',
+        description: 'Find installed skills by a word or two of the task. Returns matching skill names with their descriptions; run one with the Skill tool.',
+        inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+        isReadOnly: true,
+      }).catch(error => $.ui.log(`xray-mod: find_skill not registered: ${error}`, { to: 'debug' }))
+    }
     const started = await next(e)
     // claudectl:// links need a registered handler: register our temporary
     // copy if none is there (claudectl-install.ts). Not awaited, so a slow
@@ -1311,7 +1335,7 @@ export const register: Register = (on, options) => {
   on('session.append', async ($, e, next) => {
     const stored = await next(e)
     if (e.door === 'queue') return stored //                                                    1
-    if (!e.agentId && e.message.name === 'skill_listing') listings = [...listings, textOf(e.message.content)].slice(-LISTINGS_KEPT) // T29: readSkill
+    if (!isTrimming && !e.agentId && e.message.name === 'skill_listing') listings = [...listings, textOf(e.message.content)].slice(-LISTINGS_KEPT) // T29: readSkill
     if (e.agentId) await update($, attribution, all => ({ ...all, agentRows: (all.agentRows ?? 0) + 1 })) // 2
     else keepSpoken(await recordRow($, toRow(e), stored.uuid), textOf(e.message.content)) //    3
 
@@ -1351,6 +1375,47 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'xray-mod' }, openCommand)
   on('command.run', { command: 'xrm' }, openCommand)
 
+  // --- Trimming (trim.ts): the engine's own fixed text, made shorter on its
+  // way in. Every hook fails open: the text goes out as the engine made it.
+  // A built-in tool coding work rarely calls waits behind ToolSearch.
+  on('tool.describe', async ($, e, next) => {
+    const described = await next(e)
+    if (!isTrimming || described.isDeferred !== undefined || e.isDeferred) return described
+    const hasToolSearch = (await toolNames($)).includes('ToolSearch')
+
+    return isDeferrable(e.tool, e.provider.plugin, hasToolSearch) ? { ...described, isDeferred: true } : described
+  }).catch(($, e, next) => next(e))
+
+  // find_skill reads the lists kept below and nothing else, so it answers
+  // here, ahead of the permission check: a prompt to look up a name would
+  // only push the model to guess one.
+  on('tool.call', { tool: 'mcp__xray-mod__find_skill' }, async ($, e) => {
+    const found = findSkills(listings, String((e as unknown as { query?: unknown }).query ?? ''))
+
+    return { result: found.length > 0 ? found.join('\n') : 'No installed skill matches.' }
+  })
+
+  // The lists the engine injects: skills, agent types, deferred tools and MCP
+  // servers' instructions. The skill list is kept whole for the Window tab's
+  // skill rows (`listings`), since the row stored is the short one.
+  on('prompt.attachment', async ($, e, next) => {
+    const made = await next(e)
+    if (!isTrimming || made.text === null) return made
+    if (e.type === 'skill_listing') {
+      if (!e.agentId) listings = [...listings, made.text].slice(-LISTINGS_KEPT)
+      return { text: trimSkillListing(made.text, FIND_SKILL) }
+    }
+    if (e.type === 'agent_listing_delta') return { text: trimAgentListing(made.text) }
+    if (e.type === 'deferred_tools_delta') return { text: trimDeferredTools(made.text) }
+    if (e.type === 'mcp_instructions_delta') {
+      const { text, held } = trimInstructions(made.text, serversOf(await toolNames($)))
+      heldInstructions = { ...heldInstructions, ...held }
+      return { text }
+    }
+
+    return made
+  }).catch(($, e, next) => next(e))
+
   // Note which main-thread tools ran; the next model step measures what they
   // added. A skill's body or a searched tool's schema enters the window after
   // the tool result, so measuring at the result would miss it.
@@ -1359,6 +1424,16 @@ export const register: Register = (on, options) => {
     if (!e.agentId) {
       // A tool's arguments sit on the event itself (e.skill, e.query, ...).
       causes.push(describe(e.tool, e as unknown as Record<string, unknown>))
+    }
+    // Trimming: a ToolSearch that loaded a server's tools, or a first call of
+    // one, brings that server's full instructions, once.
+    if (!e.agentId && ran.deny === undefined) {
+      const servers = serversNamed(e.tool === 'ToolSearch' ? (ran.text ?? '') : `${e.tool}`, heldInstructions)
+      if (servers.length > 0) {
+        const context = servers.map(server => heldInstructions[server]!)
+        for (const server of servers) delete heldInstructions[server]
+        return { ...ran, context: [...(ran.context ?? []), ...context] }
+      }
     }
 
     return ran

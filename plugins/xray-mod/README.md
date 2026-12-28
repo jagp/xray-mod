@@ -58,6 +58,39 @@ Set in `/config` (or `/plugin`, under xray-mod's options):
 | Setting | Values | Default | What it does |
 |---|---|---|---|
 | Jump target | `os`, `claudectl`, `vscode` | `claudectl` | Where a file link opens: `os` a `file:///` link, `claudectl` Explorer with the file selected (Windows; see [The claudectl:// handler](#the-claudectl-handler)); `vscode` links as `os` for now |
+| Trim context | `off`, `on` | `off` | Shorten what Claude Code sends before you type; see [Trimming](#trimming) |
+
+## Trimming
+
+Off by default: until you turn it on, xray-mod only watches. With `trim: on`,
+from the next session:
+
+- Built-in tools coding work rarely calls first (`Workflow`,
+  `ScheduleWakeup`, `Agent` and others) wait behind ToolSearch. Their names
+  stay listed; using one costs one extra short request.
+- The skill, agent and deferred-tool lists are shortened: a plugin's skills
+  share a line by name, and descriptions are cut. In a very large setup
+  (over about 55 plugin skills) the largest plugins show their first few
+  names; the model finds the rest with a `find_skill` tool.
+- An MCP server's instructions are cut to their opening. The whole text
+  follows when one of the server's tools loads.
+
+Only text on its way in is shortened. Nothing already sent is changed, so
+trimming never makes Claude Code pay to cache the conversation again. If a
+list has a shape xray-mod doesn't know, or a trimming hook fails, the text
+goes out as Claude Code wrote it.
+
+First request, one `claude -p` run each on Claude Code 2.1.358:
+
+| Setup | Off | On |
+|---|---|---|
+| About 40 plugins, 270 skills | 36,308 | 11,984 |
+| No plugins | 20,065 | 8,440 |
+| A subagent (first setup) | 22,117 | 7,904 |
+
+What this does to the cost of whole tasks, and to how often they succeed, is
+not measured yet. The trade-off to know: with shorter descriptions the model
+may reach for a skill or a subagent less often on its own.
 
 ## The claudectl:// handler
 
