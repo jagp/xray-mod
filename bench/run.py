@@ -31,6 +31,7 @@ The project's dependencies are installed in a container that has this folder mou
 {issue}
 </issue>"""
 LOCK = threading.Lock()
+STOP = threading.Event()  # set when no further run can succeed: credit gone, key refused
 SPENT = {'usd': 0.0, 'held': 0.0}  # finished runs' cost, and the cap of each run under way
 
 
@@ -100,6 +101,7 @@ def run_one(task, arm, args, evaluator, image):
         started = sh('docker', 'run', '-d', '--name', name, '-v', f'{repo}:/app', '-w', '/app', '--entrypoint', 'sleep', image, 'infinity')
         if started.returncode:
             raise RuntimeError('container: ' + started.stderr[-300:])
+        sh('docker', 'exec', name, 'git', 'config', '--global', '--add', 'safe.directory', '/app')
         bin_dir = home / 'bin'
         bin_dir.mkdir()
         (bin_dir / 'in-env').write_text(f'#!/bin/bash\nexec docker exec -w /app {name} bash -lc "$*"\n')
@@ -117,9 +119,20 @@ def run_one(task, arm, args, evaluator, image):
         row['seconds'] = round(time.time() - begun)
         events = [json.loads(line) for line in open(run_dir / 'stream.jsonl') if line.startswith('{')]
         result = next(e for e in reversed(events) if e.get('type') == 'result')
+        source = next((e.get('apiKeySource') for e in events if e.get('subtype') == 'init'), None)
+        if not args.plan and source != 'ANTHROPIC_API_KEY':
+            STOP.set()
+            raise RuntimeError(f'not billed to the API key (source: {source})')
+        if result.get('is_error') and result['subtype'] == 'success':  # the API refused: no credit, bad key, overload
+            row['cost'] = result.get('total_cost_usd', 0)
+            text = str(result.get('result'))
+            if any(word in text.lower() for word in ('credit balance', 'api key', 'authentication')):
+                STOP.set()
+            raise RuntimeError('API: ' + text)
         first = next(e['message']['usage'] for e in events if e.get('type') == 'assistant')
         row |= {'cost': result['total_cost_usd'], 'turns': result['num_turns'], 'end': result['subtype'], 'modelUsage': result.get('modelUsage'),
                 'first': first['input_tokens'] + first['cache_creation_input_tokens'] + first['cache_read_input_tokens']}
+        sh('docker', 'exec', name, 'chown', '-R', f'{os.getuid()}:{os.getgid()}', '/app')  # files the container made as root
         git('add', '-A')  # 3
         patch = git('diff', '--cached', '--no-color', 'HEAD').stdout
         (run_dir / 'patch.diff').write_text(patch)
@@ -148,6 +161,7 @@ def main():
     p.add_argument('--cap', type=float, default=5), p.add_argument('--timeout', type=int, default=3000)
     p.add_argument('--jobs', type=int, default=2), p.add_argument('--plugin', default=str(PLUGIN)), p.add_argument('--final', action='store_true')
     p.add_argument('--budget', type=float, required=True, help='US dollars at list price, earlier rows in --out included')
+    p.add_argument('--check', action='store_true', help='test the setup on one task for about five cents, then stop')
     p.add_argument('--plan', action='store_true', help="allow runs that draw on a Claude plan's limits")
     args = p.parse_args()
     if not os.environ.get('ANTHROPIC_API_KEY') and not args.plan:
@@ -163,12 +177,16 @@ def main():
     reserved = [t['instance_id'] for t in chosen if t['repo'] not in TUNING]
     if reserved and not args.final:
         sys.exit(f'refused: {len(reserved)} task(s) from reserved repositories')
+    if args.check:
+        return check(tasks, ids[0], args, evaluator)
     log = Path(args.out) / 'results.jsonl'
     earlier = [json.loads(line) for line in open(log)] if log.exists() else []
-    done = {(r['id'], r['arm']) for r in earlier}
+    done = {(r['id'], r['arm']) for r in earlier if not r.get('error')}  # a failed run is tried again
     SPENT['usd'] = sum(r.get('cost', args.cap) for r in earlier)
 
     def pair(task):
+        if STOP.is_set():
+            return
         arms = [a for a in args.arms.split(',') if (task['instance_id'], a) not in done]
         random.shuffle(arms)  # neither arm always runs on the other's warm cache
         if not arms:
@@ -181,6 +199,8 @@ def main():
         if not reserve(args.cap * len(arms), args.budget):
             return print('budget reached, not started:', task['instance_id'][:48], flush=True)
         for arm in arms:
+            if STOP.is_set():
+                break
             cost = run_one(task, arm, args, evaluator, image)
             with LOCK:
                 SPENT['held'] -= args.cap
@@ -189,6 +209,51 @@ def main():
 
     with cf.ThreadPoolExecutor(args.jobs) as pool:
         list(pool.map(pair, chosen))
+    if STOP.is_set():
+        print('\nSTOPPED: the API refused a run (see the error above). Fix it, then run the same command again to carry on.')
+    summary(log)
+
+
+def summary(log):
+    """Tasks finished under both arms: cost and passes, side by side."""
+    rows = [json.loads(line) for line in open(log)] if log.exists() else []
+    good = {(r['id'], r['arm']): r for r in rows if not r.get('error') and r.get('passed') is not None}
+    both = sorted({i for i, a in good if a == 'off'} & {i for i, a in good if a == 'on'})
+    if both:
+        off, on = (sum(good[i, a]['cost'] for i in both) for a in ('off', 'on'))
+        won = [sum(good[i, a]['passed'] for i in both) for a in ('off', 'on')]
+        print(f'\n{len(both)} pairs: off ${off:.2f}, on ${on:.2f} ({1 - on / off:+.1%} saved); passed off {won[0]}, on {won[1]}')
+    print(f"spent so far, list price: ${sum(r.get('cost', 0) for r in rows):.2f}; results: {log}")
+
+
+def check(tasks, first_id, args, evaluator):
+    """Everything a batch needs, for about five cents: Docker, a test grader
+    that passes the known fix and fails an empty one, and a key that pays."""
+    task = tasks[first_id]
+    free = shutil.disk_usage(args.out).free / 1e9
+    print(f'disk: {free:.0f} GB free', '' if free > 40 else '- LOW, 40 GB is safer')
+    image = evaluator.get_dockerhub_image_uri(first_id, 'jefzda', task['repo'])
+    print('docker: downloading one task image, this can take minutes', flush=True)
+    pulled = sh('docker', 'pull', '-q', image, timeout=3600)
+    if pulled.returncode:
+        sys.exit('docker FAILED: ' + pulled.stderr[-300:])
+    grades = []
+    for name, patch in (('known fix', task['patch']), ('empty', '\n')):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            grades.append(grade(task, image, patch, Path(folder), evaluator))
+        print(f'grader, {name}: {grades[-1]}', flush=True)
+    if grades != [True, False]:
+        sys.exit('grader FAILED: expected True, then False')
+    flags, env = arm_setup('on', args.plugin)
+    with tempfile.TemporaryDirectory() as folder:
+        out = sh('claude', '-p', 'Reply with the single word: ok', '--output-format', 'stream-json', '--verbose', '--model', args.model, *flags, cwd=folder, env=env, stdin=subprocess.DEVNULL)
+    events = [json.loads(line) for line in out.stdout.splitlines() if line.startswith('{')]
+    source = next((e.get('apiKeySource') for e in events if e.get('subtype') == 'init'), None)
+    result = next((e for e in events if e.get('type') == 'result'), {})
+    print(f"claude: {result.get('result') or out.stderr[-300:]!r}, key source: {source}, cost ${result.get('total_cost_usd', 0):.3f}")
+    if result.get('is_error') or not result or (source != 'ANTHROPIC_API_KEY' and not args.plan):
+        sys.exit('claude FAILED: this run did not go through on the API key')
+    print('\nALL CHECKS PASSED')
 
 
 if __name__ == '__main__':
