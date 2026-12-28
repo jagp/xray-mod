@@ -2,7 +2,7 @@
 """Paired task runs: the same coding task under several arms, billed cost and
 pass/fail for each.
 
-    run.py --data <SWE-bench_Pro-os checkout> --out <folder> --arms off,on --ids <file>
+    run.py --data <SWE-bench_Pro-os checkout> --out <folder> --arms off,on --ids <file> --budget 100
 
 One run:
   1. copy the task's repository out of its Docker image into a folder of its
@@ -11,6 +11,8 @@ One run:
      credential. The project's own commands run inside the image, through
      `in-env`
   3. take the diff, apply it in a fresh container, run the task's tests
+Runs bill the API key in ANTHROPIC_API_KEY, and stop before --budget could be
+passed. Without a key nothing runs, unless --plan says a Claude plan may pay.
 A run already in results.jsonl is skipped, so a stopped batch resumes.
 
 Tasks from the reserved repositories are refused without --final: only the
@@ -29,6 +31,17 @@ The project's dependencies are installed in a container that has this folder mou
 {issue}
 </issue>"""
 LOCK = threading.Lock()
+SPENT = {'usd': 0.0, 'held': 0.0}  # finished runs' cost, and the cap of each run under way
+
+
+def reserve(cap, budget):
+    """Hold a run's whole cap before it starts, so runs side by side can't
+    pass the budget together. False: it does not fit any more."""
+    with LOCK:
+        if SPENT['usd'] + SPENT['held'] + cap > budget:
+            return False
+        SPENT['held'] += cap
+        return True
 
 
 def sh(*args, timeout=600, **kw):
@@ -124,15 +137,21 @@ def run_one(task, arm, args, evaluator, image):
     with LOCK, open(Path(args.out) / 'results.jsonl', 'a') as out:
         out.write(json.dumps(row) + '\n')
     print(arm, task['instance_id'][:48], {k: row.get(k) for k in ('passed', 'cost', 'turns', 'first', 'seconds', 'error')}, flush=True)
+    # A run that died without a cost is counted at its cap.
+    return row.get('cost', args.cap)
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--data', required=True), p.add_argument('--out', required=True), p.add_argument('--ids', required=True)
     p.add_argument('--arms', default='off,on'), p.add_argument('--model', default='claude-opus-5-6')
-    p.add_argument('--cap', type=float, default=10), p.add_argument('--timeout', type=int, default=3000)
+    p.add_argument('--cap', type=float, default=5), p.add_argument('--timeout', type=int, default=3000)
     p.add_argument('--jobs', type=int, default=2), p.add_argument('--plugin', default=str(PLUGIN)), p.add_argument('--final', action='store_true')
+    p.add_argument('--budget', type=float, required=True, help='US dollars at list price, earlier rows in --out included')
+    p.add_argument('--plan', action='store_true', help="allow runs that draw on a Claude plan's limits")
     args = p.parse_args()
+    if not os.environ.get('ANTHROPIC_API_KEY') and not args.plan:
+        sys.exit('refused: no ANTHROPIC_API_KEY, so these runs would use a Claude plan. Set the key, or pass --plan.')
     args.out, args.data = str(Path(args.out).resolve()), str(Path(args.data).resolve())
     os.makedirs(args.out, exist_ok=True)
     ids = [line.strip() for line in open(args.ids) if line.strip()]
@@ -145,7 +164,9 @@ def main():
     if reserved and not args.final:
         sys.exit(f'refused: {len(reserved)} task(s) from reserved repositories')
     log = Path(args.out) / 'results.jsonl'
-    done = {(r['id'], r['arm']) for r in map(json.loads, open(log))} if log.exists() else set()
+    earlier = [json.loads(line) for line in open(log)] if log.exists() else []
+    done = {(r['id'], r['arm']) for r in earlier}
+    SPENT['usd'] = sum(r.get('cost', args.cap) for r in earlier)
 
     def pair(task):
         arms = [a for a in args.arms.split(',') if (task['instance_id'], a) not in done]
@@ -156,8 +177,14 @@ def main():
         pulled = sh('docker', 'pull', '-q', image, timeout=1800)
         if pulled.returncode:
             return print('pull failed', image, pulled.stderr[-200:], flush=True)
+        # Both runs of a pair are held together: half a pair measures nothing.
+        if not reserve(args.cap * len(arms), args.budget):
+            return print('budget reached, not started:', task['instance_id'][:48], flush=True)
         for arm in arms:
-            run_one(task, arm, args, evaluator, image)
+            cost = run_one(task, arm, args, evaluator, image)
+            with LOCK:
+                SPENT['held'] -= args.cap
+                SPENT['usd'] += cost
         sh('docker', 'rmi', image)
 
     with cf.ThreadPoolExecutor(args.jobs) as pool:

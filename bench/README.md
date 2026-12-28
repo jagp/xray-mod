@@ -21,6 +21,38 @@ agent runs those, once, on a version that is no longer changing.
 - `clean-off`, `clean-on`: the same two with none of the account's plugins.
   `off` against `clean-off` is what turning unused plugins off would save.
 
+## Who pays
+
+`run.py` runs only with `ANTHROPIC_API_KEY` set, and stops before `--budget`
+could be passed. A Claude Max or Ultra plan's monthly API credits pay for
+`claude -p` when it runs with a key from the Console organization linked to
+the plan
+([terms](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)).
+Signed in with the plan, the same command uses the plan's limits, so the
+runner refuses unless told `--plan`. To make a charge beyond the credits
+impossible, leave auto-reload off and hold no purchased credits.
+
+It needs Docker, Python 3 with `pandas` and `tqdm`, Git, and Linux, macOS or
+WSL:
+
+```
+git clone --depth 1 https://github.com/scaleapi/SWE-bench_Pro-os
+python3 xray-mod/bench/run.py --data SWE-bench_Pro-os --out results \
+  --ids xray-mod/bench/tuning-ids.txt --arms off,on --budget 100
+```
+
+## So far
+
+Two tuning tasks on 2026-12-27, one run per arm, everything passed:
+
+| Task | Off | On | Less |
+|---|---|---|---|
+| openlibrary a48fd6b | $0.798 | $0.738 | 7% |
+| NodeBB 7b8bffd | $0.659 | $0.631 | 4% |
+
+List prices. Two tasks are too few to conclude from. New text written to the
+cache was 57% to 74% of each run's cost, most of it tool output.
+
 ## Limits
 
 - Claude runs on the host and the project's commands in the task's image
