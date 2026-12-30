@@ -32,14 +32,18 @@ Signed in with the plan, the same command uses the plan's limits, so the
 runner refuses unless told `--plan`. To make a charge beyond the credits
 impossible, leave auto-reload off and hold no purchased credits.
 
-It needs Docker, Python 3 with `pandas` and `tqdm`, Git, and Linux, macOS or
-WSL:
+On Ubuntu (WSL on Windows), in a folder that holds this repository:
 
 ```
-git clone --depth 1 https://github.com/scaleapi/SWE-bench_Pro-os
-python3 xray-mod/bench/run.py --data SWE-bench_Pro-os --out results \
-  --ids xray-mod/bench/tuning-ids.txt --arms off,on --budget 100
+bash xray-mod/bench/setup.sh
+bash xray-mod/bench/go.sh --check
+bash xray-mod/bench/go.sh --budget 100
 ```
+
+`setup.sh` installs Docker, Claude Code and the task data. `go.sh` reads the
+key from `~/.xray-key` when it isn't in the environment. `--check` spends
+about five cents. A batch stops when the API refuses a run (no credit, a bad
+key), and the same command carries on from there.
 
 ## So far
 
